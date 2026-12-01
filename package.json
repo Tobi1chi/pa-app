@@ -1,0 +1,38 @@
+{
+  "name": "pa-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24.9.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "modules/pa-agentmsg/packages/*",
+    "modules/pa-mem/packages/*",
+    "modules/pa-browser/packages/*",
+    "modules/pa-mail/packages/*",
+    "modules/pa-policy/packages/*",
+    "modules/pa-agenda/packages/*",
+    "modules/pa-imgateway/gateway/packages/*",
+    "modules/pa-imgateway/feishu",
+    "modules/pa-imgateway/telegram",
+    "modules/pa-ui"
+  ],
+  "scripts": {
+    "test": "node --test packages/*/test/*.test.ts",
+    "build": "npm run build --prefix modules/pa-imgateway/gateway && npm run build --prefix modules/pa-imgateway/feishu && npm run build --if-present --prefix modules/pa-ui"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.2.2-rc.5"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.0",
+    "esbuild": "^0.25.0",
+    "@types/node": "^24.0.0",
+    "@types/ws": "^8.5.10",
+    "ws": "^8.19.0",
+    "protobufjs": "^7.2.6"
+  }
+}
