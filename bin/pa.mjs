@@ -9,6 +9,12 @@ const root = resolve(import.meta.dirname, ".."), run = resolve(process.env.PA_RU
 const home = join(run, "home"), data = join(run, "data"), profile = join(home, "profiles/pa"), pidFile = join(run, "pa.pid"), log = join(run, "pa.log");
 const [cmd = "status", ...rest] = process.argv.slice(2);
 const bin = name => join(root, "node_modules/.bin", name);
+// Module CLIs are plain .js files whose exec bit can get lost in packaging, so run them through node.
+const cli = (name, args, opts) => {
+  const r = spawnSync(process.execPath, [bin(name), ...args], opts);
+  if (r.error) console.error(`${name} 没跑起来：${r.error.message}`);
+  return r.status ?? 1;
+};
 
 // 主 PA 的口吻：运行目录下的 persona.md（或 PA_PERSONA_FILE 指的文件），没有就用默认口吻。
 const readPersona = file => existsSync(file) ? readFileSync(file, "utf8").trim() : "";
@@ -97,8 +103,8 @@ async function doctor() {
   say(existsSync(join(data, "pa-imgateway/feishu/config.json")), "飞书（选填）", "见 README");
 }
 function browser() {
-  const r = spawnSync(bin("pa-browser"), ["install", "--data-dir", join(data, "pa-browser")], { env: env(), stdio: "inherit" });
-  if (r.status) process.exit(r.status);
+  const code = cli("pa-browser", ["install", "--data-dir", join(data, "pa-browser")], { env: env(), stdio: "inherit" });
+  if (code) process.exit(code);
   for (const a of [["daemon-reload"], ["enable", "--now", "pa-browser-chrome.service", "pa-browser-view.service"]]) spawnSync("systemctl", ["--user", ...a], { stdio: "inherit" });
 }
 // 开机自启：开机时跑一次 pa start
@@ -130,10 +136,10 @@ const commands = {
   status: () => console.log(alive() ? `运行中 ${url() ?? ""}` : "没在运行"), url: () => console.log(url() ?? "没在运行"),
   logs: () => spawnSync("tail", ["-n", "100", "-f", log], { stdio: "inherit" }),
   dream: () => job("dream"), digest: () => job("digest"),
-  pair: () => process.exit(spawnSync(bin("pa-imgateway"), ["--data-dir", data, rest.length ? "pair" : "pairs", ...rest], { env: env(), stdio: "inherit" }).status ?? 1),
-  mail: () => process.exit(spawnSync(bin("pa-mail"), rest, { env: env(), stdio: "inherit" }).status ?? 1),
-  sense: () => process.exit(spawnSync(bin("pa-sense"), rest.length ? rest : ["status"],
-    { env: { ...process.env, PA_DATA_DIR: data }, stdio: "inherit" }).status ?? 1),
+  pair: () => process.exit(cli("pa-imgateway", ["--data-dir", data, rest.length ? "pair" : "pairs", ...rest], { env: env(), stdio: "inherit" })),
+  mail: () => process.exit(cli("pa-mail", rest, { env: env(), stdio: "inherit" })),
+  sense: () => process.exit(cli("pa-sense", rest.length ? rest : ["status"],
+    { env: { ...process.env, PA_DATA_DIR: data }, stdio: "inherit" })),
   dump: () => process.exit(spawnSync(bin("dsh"), ["--profile", "pa", "--dump-config"], { env: env(), stdio: "inherit" }).status ?? 1),
 };
 if (!commands[cmd]) { console.log("pa start | stop | restart | status | url | logs | doctor | browser | autostart | pair <码> | mail … | sense status | dream | digest"); process.exit(2); }
