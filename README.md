@@ -65,6 +65,7 @@ bin/pa mail add gmail
 | `pa browser` | 装好浏览器后生成并启动用户服务 |
 | `pa autostart` | 开机自启 |
 | `pa pair <码>`、`pa mail …` | 通道配对、管理邮箱账号 |
+| `pa login [服务商]`、`pa logout <服务商>` | 登录模型服务商（比如 `openai-codex` 用 ChatGPT 订阅）；不带参数列出能登录的 |
 | `pa dream` | 让正在运行的 PA 立刻执行今天的夜间整理任务。平时每晚 00:10 自动跑，错过会补 |
 | `pa digest` | 让正在运行的 PA 发布今天的晨报任务 |
 
@@ -73,6 +74,8 @@ bin/pa mail add gmail
 ## 模型
 
 主 PA 和信息聚合默认 DeepSeek flash，浏览器助理在填了 OpenAI key 时用 gpt-6.1-terra。在 `.env` 里改。
+
+模型写成 `服务商/模型`。除了 DeepSeek 直连和填了 key 的 `openai`，其他服务商都走 DSH 的 pi-ai 通道，用目录里的默认接口和模型。比如用 ChatGPT 订阅：先 `pa login openai-codex`（服务器上选设备码登录，按提示在浏览器里输码），再把模型写成 `openai-codex/gpt-6.1-terra`，`pa restart`。订阅额度和 Codex 共用，用完时请求会直接失败。
 
 ## 更新模块
 

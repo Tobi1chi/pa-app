@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// pa start | stop | restart | status | url | logs | doctor | browser | autostart | pair <码> | mail … | sense status | dream | digest
+// pa start | stop | restart | status | url | logs | doctor | browser | autostart | pair <码> | login [服务商] | logout <服务商> | mail … | sense status | dream | digest
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { requestJob } from "../packages/shell/src/job-requests.ts";
+import { consoleTerminal, requestLogin } from "../packages/shell/src/login.ts";
 const root = resolve(import.meta.dirname, ".."), run = resolve(process.env.PA_RUN ?? join(root, "run"));
 const home = join(run, "home"), data = join(run, "data"), profile = join(home, "profiles/pa"), pidFile = join(run, "pa.pid"), log = join(run, "pa.log");
 const [cmd = "status", ...rest] = process.argv.slice(2);
@@ -31,6 +32,15 @@ function env() {
   const flash = "deepseek-official/deepseek-flash", terra = "openai/gpt-6.1-terra";
   const proxy = out.https_proxy || out.HTTPS_PROXY;
   const local = [out.PA_EMBED_URL, out.PA_RERANK_URL].filter(Boolean).map(u => new URL(u).hostname); // 本地模型不走代理
+  const fallback = out.DEEPSEEK_API_KEY ? flash : terra;
+  const models = {
+    PA_MAIN_MODEL: out.PA_MAIN_MODEL || fallback, PA_BROWSER_MODEL: out.PA_BROWSER_MODEL || (out.OPENAI_API_KEY ? terra : flash),
+    PA_INFO_MODEL: out.PA_INFO_MODEL || fallback, PA_DREAM_MODEL: out.PA_DREAM_MODEL || fallback,
+  };
+  // 模型写成「服务商/模型」。除 DeepSeek 直连和带 key 的 openai 外，其余服务商都走 pi-ai 的目录路由，
+  // 凭据用 pa login 登录（比如 openai-codex 走 ChatGPT 订阅）。PA_PI_PROVIDERS 可以再额外开几条。
+  const routes = [...Object.values(models).map(m => m.split("/")[0]), ...(out.PA_PI_PROVIDERS ?? "").split(",")]
+    .map(id => id.trim()).filter(id => id && id !== "deepseek-official" && !(id === "openai" && out.OPENAI_API_KEY));
   return {
     ...out, TZ: "Asia/Shanghai", DSH_HOME: home, DSH_TELEMETRY_DISABLED: "1",
     ...(proxy ? { https_proxy: proxy, NODE_USE_ENV_PROXY: "1", no_proxy: [...new Set([out.no_proxy || "127.0.0.1,localhost,api.deepseek.com", ...local])].join(",") } : {}),
@@ -38,9 +48,7 @@ function env() {
     PA_MEMORY_DB: join(data, "pa-mem/mem.db"), PA_DAYLOG_DIR: join(data, "pa-mem/daylog"),
     PA_RECENT_DIALOGUE_READERS: "pa-info",
     PA_PERSONA: readPersona(out.PA_PERSONA_FILE ?? join(run, "persona.md")),
-    PA_MAIN_MODEL: out.PA_MAIN_MODEL || (out.DEEPSEEK_API_KEY ? flash : terra), PA_BROWSER_MODEL: out.PA_BROWSER_MODEL || (out.OPENAI_API_KEY ? terra : flash),
-    PA_INFO_MODEL: out.PA_INFO_MODEL || (out.DEEPSEEK_API_KEY ? flash : terra),
-    PA_DREAM_MODEL: out.PA_DREAM_MODEL || (out.DEEPSEEK_API_KEY ? flash : terra),
+    ...models, PA_PI_ROUTES: [...new Set(routes)].join(","),
     PA_CHAT_PROVIDER: "openai", PA_CHAT_MODEL: out.PA_CHAT_MODEL || "deepseek-flash",
     PA_CHAT_URL: out.PA_CHAT_URL || "https://api.deepseek.com/chat/completions",
     PA_CHAT_API_KEY: out.PA_CHAT_API_KEY || out.DEEPSEEK_API_KEY || "",
@@ -130,17 +138,25 @@ async function job(name) {
     process.exitCode = 1;
   }
 }
+// 登录模型服务商：pa login 列出能登录的，pa login openai-codex 走 ChatGPT 订阅。
+async function login(request) {
+  const terminal = consoleTerminal();
+  process.exitCode = await requestLogin(data, request, terminal);
+  terminal.close();
+}
 const commands = {
   doctor, browser, autostart,
   setup: () => console.log("模块", setup().join(" ")), start, stop, restart: async () => { await stop(); await start(); },
   status: () => console.log(alive() ? `运行中 ${url() ?? ""}` : "没在运行"), url: () => console.log(url() ?? "没在运行"),
   logs: () => spawnSync("tail", ["-n", "100", "-f", log], { stdio: "inherit" }),
   dream: () => job("dream"), digest: () => job("digest"),
+  login: () => login(rest[0] ? { op: "login", target: rest[0], ...(rest[1] ? { method: rest[1] } : {}) } : { op: "list" }),
+  logout: () => rest[0] ? login({ op: "logout", target: rest[0] }) : (console.log("pa logout <服务商>"), process.exit(2)),
   pair: () => process.exit(cli("pa-imgateway", ["--data-dir", data, rest.length ? "pair" : "pairs", ...rest], { env: env(), stdio: "inherit" })),
   mail: () => process.exit(cli("pa-mail", rest, { env: env(), stdio: "inherit" })),
   sense: () => process.exit(cli("pa-sense", rest.length ? rest : ["status"],
     { env: { ...process.env, PA_DATA_DIR: data }, stdio: "inherit" })),
   dump: () => process.exit(spawnSync(bin("dsh"), ["--profile", "pa", "--dump-config"], { env: env(), stdio: "inherit" }).status ?? 1),
 };
-if (!commands[cmd]) { console.log("pa start | stop | restart | status | url | logs | doctor | browser | autostart | pair <码> | mail … | sense status | dream | digest"); process.exit(2); }
+if (!commands[cmd]) { console.log("pa start | stop | restart | status | url | logs | doctor | browser | autostart | pair <码> | login [服务商] | logout <服务商> | mail … | sense status | dream | digest"); process.exit(2); }
 await commands[cmd]();

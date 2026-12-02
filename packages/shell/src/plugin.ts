@@ -9,6 +9,9 @@ import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { daily, type Job, type JobResult, type PaJobs } from "./daily.ts";
 import { dreamDriver, dreamSourceTools, publishDream } from "./dream.ts";
 import { serveJobRequests } from "./job-requests.ts";
+import { serveLogins, type LoginHost } from "./login.ts";
+import { AuthorizationDeclinedError } from "@deepseek-ai/dsh-authorization";
+import type {} from "@deepseek-ai/dsh-credentials";
 import type {} from "@pa-agentmsg/dsh";
 
 export type { JobName, JobResult, PaJobs } from "./daily.ts";
@@ -96,6 +99,19 @@ export function apply(ctx: Context, config: Config = {}): void {
   const tick = daily(join(data, "daily.json"), jobs);
   ctx.provide("paJobs", { run: tick.run });
   const stopRequests = serveJobRequests(data, tick);
+  // pa login：终端经本地套接字发起 DSH 的模型服务商登录，凭据由 DSH 自己存。
+  const loginHost = (): LoginHost | undefined => {
+    const auth = ctx.get("authorization"), credentials = ctx.get("credentials");
+    if (!auth || !credentials) return undefined;
+    return {
+      flows: () => auth.list(),
+      signedIn: async key => (await credentials.describeRecord(key as never)).configured,
+      begin: request => auth.begin(request as never),
+      logout: key => credentials.deleteRecord(key as never),
+      declined: () => new AuthorizationDeclinedError(),
+    };
+  };
+  const stopLogins = serveLogins(data, loginHost);
   const timer = setInterval(() => void tick(), 30_000).unref();
-  ctx.effect(() => () => { clearInterval(timer); stopRequests(); shutdown.abort(); }, "pa-shell daily");
+  ctx.effect(() => () => { clearInterval(timer); stopRequests(); stopLogins(); shutdown.abort(); }, "pa-shell daily");
 }

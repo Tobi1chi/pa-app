@@ -26,12 +26,14 @@
     streamIdleTimeoutMs: 45000 # 断流了就自动重试，默认 5 分钟太久
 - id: llm-pi-ai
   config:
+    # PA_PI_ROUTES 里的服务商（模型配置用到的 + PA_PI_PROVIDERS）用 pi-ai 目录默认值，凭据靠 pa login。
     providers: !!js >-
+      Object.assign(Object.fromEntries((process.env.PA_PI_ROUTES || '').split(',').filter(Boolean).map(id => [id, {}])),
       !process.env.OPENAI_API_KEY ? {} : { openai: {
         apiKeyEnv: 'OPENAI_API_KEY', api: 'openai-responses',
         baseURL: process.env.PA_OPENAI_BASE || 'https://api.openai.com/v1', reasoning: process.env.PA_OPENAI_EFFORT || 'medium',
         models: ['gpt-6.1-terra', 'gpt-6.2-sol', 'gpt-6-luna'].map(id => ({ id, contextWindow: 400000, maxTokens: 16384,
-          input: ['text', 'image'], reasoningEfforts: { low: 'low', medium: 'medium', high: 'high' } })) } }
+          input: ['text', 'image'], reasoningEfforts: { low: 'low', medium: 'medium', high: 'high' } })) } })
 - id: agent-default-model
   config:
     provider: !!js process.env.PA_MAIN_MODEL.split('/')[0]
