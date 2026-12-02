@@ -7,8 +7,8 @@ export interface JobResult {
   event?: string;
   newFacts?: { id: string; text: string }[];
 }
-export interface Job { name: JobName; at: string; run: (date: string) => Promise<JobResult> }
-export interface PaJobs { run(name: JobName, date?: string): Promise<JobResult> }
+export interface Job { name: JobName; at: string | (() => string | undefined); run: (date: string) => Promise<JobResult> }
+export interface PaJobs { run(name: JobName, date?: string): Promise<JobResult>; nextDigestAt?(): string | undefined; onChange?(cb: () => void): () => void }
 
 const clock = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short" });
 const parts = (now: number) => clock.format(now).split(" ") as [string, string];
@@ -48,12 +48,23 @@ export function daily(path: string, jobs: Job[], now = () => Date.now()) {
     busy.set(name, { date, pending });
     return pending;
   }
+  const atOf = (job: Job) => typeof job.at === "function" ? job.at() : job.at;
+  const nextDigestAt = () => {
+    const job = jobs.find(job => job.name === "digest");
+    const at = job && atOf(job);
+    if (!at) return;
+    const [today] = parts(now());
+    const next = new Date(today + "T00:00:00Z");
+    if (done.digest! >= today) next.setUTCDate(next.getUTCDate() + 1);
+    return next.toISOString().slice(0, 10) + "T" + at + ":00+08:00";
+  };
   async function tick() {
     const [date, time] = parts(now());
     for (const job of jobs) {
-      if (done[job.name]! >= date || time < job.at || (wait.get(job.name) ?? 0) > now()) continue;
+      const at = atOf(job);
+      if (!at || done[job.name]! >= date || time < at || (wait.get(job.name) ?? 0) > now()) continue;
       await run(job.name, date);
     }
   }
-  return Object.assign(tick, { run });
+  return Object.assign(tick, { run, nextDigestAt });
 }

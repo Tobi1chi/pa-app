@@ -5,5 +5,25 @@
   "type": "module",
   "license": "MIT",
   "main": "./src/plugin.ts",
-  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@pa-ui/dsh",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-api-session-controller"
+      ]
+    }
+  },
+  "exports": {
+    ".": "./src/plugin.ts",
+    "./client": "./client.js",
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "dsh": "0.2.2-rc.5"
+  }
 }

@@ -1,6 +1,6 @@
 - insert:
     - id: pa-shell
-      name: './src/plugin.ts'
+      name: '@pa-app/shell'
       config:
         dreamAt: !!js process.env.PA_DREAM_AT || '00:10'
         digestAt: !!js process.env.PA_DIGEST_AT || '08:00'

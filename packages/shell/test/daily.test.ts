@@ -82,3 +82,24 @@ test("pa dream and digest reach the running owner process", { timeout: 5000 }, a
     assert.deepEqual(JSON.parse(child.stdout), { ok: true, status: "done", event });
   }
 });
+
+test("晨报定时与看板预告跟随实时配置", async () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "daily-"));
+  let now = at("2026-12-02T08:30:00");
+  let time: string | undefined = "08:00";
+  const runs: string[] = [];
+  const tick = daily(join(dir.path, "d.json"), [{ name: "digest", at: () => time, async run(date) {
+    runs.push(date);
+    return { ok: true, status: "done" };
+  } }], () => now);
+  assert.equal(tick.nextDigestAt(), "2026-12-03T08:00:00+08:00");
+  now = at("2026-12-03T08:30:00");
+  time = undefined;
+  await tick();
+  assert.deepEqual(runs, []);
+  assert.equal(tick.nextDigestAt(), undefined);
+  time = "08:15";
+  await tick();
+  assert.deepEqual(runs, ["2026-12-03"]);
+  assert.equal(tick.nextDigestAt(), "2026-12-04T08:15:00+08:00");
+});

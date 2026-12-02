@@ -111,6 +111,10 @@
           主PA 来取待看时，用 send 的 reply 带原消息编号答一次。空了也回「暂无」。晨报取走后用 update_card 把清单的「已知」设为「无」。
           主 PA 转来用户交代的「这种别再说」「以后直接告诉我」时，记到自己负责的「信息筛选规则」卡的「已知」。key 固定用 attention-rules，截止写 +365d，复查时保留用户仍适用的规则。旧待看卡里已有的用户规则也移到这里。
 
+- id: pa-browser
+  config:
+    model: !!js process.env.PA_BROWSER_MODEL
+
 - id: tool-browser
   config:
     provider: spawn

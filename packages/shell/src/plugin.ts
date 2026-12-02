@@ -12,6 +12,9 @@ import { serveJobRequests } from "./job-requests.ts";
 import { serveLogins, type LoginHost } from "./login.ts";
 import { AuthorizationDeclinedError } from "@deepseek-ai/dsh-authorization";
 import type {} from "@deepseek-ai/dsh-credentials";
+import type {} from "@deepseek-ai/dsh-settings";
+import type {} from "@deepseek-ai/cordis-plugin-loader";
+import { installProviderStatus } from "./provider-status.ts";
 import type {} from "@pa-agentmsg/dsh";
 
 export type { JobName, JobResult, PaJobs } from "./daily.ts";
@@ -23,15 +26,21 @@ export const name = "pa-shell";
 export const inject = ["tools", "agents"];
 export interface Config {
   dreamAt?: string;
-  digestAt?: string;
-  dreamModel?: string;
+  digestAt?: LiveValue<string>;
+  digestEnabled?: LiveValue<boolean>;
+  dreamModel?: LiveValue<string>;
   dreamExtraTools?: string[];
   dreamTokenBudget?: number;
   dreamMaxSteps?: number;
 }
-export const Config: Schema<Config> = Schema.object({
-  dreamAt: Schema.string().default("00:10"), digestAt: Schema.string().default("08:00"),
-  dreamModel: Schema.string(), dreamExtraTools: Schema.array(Schema.string()).default(dreamSourceTools),
+type LiveValue<T> = T | { get(): T | undefined };
+const read = <T>(value: LiveValue<T> | undefined) =>
+  typeof value === "object" && value !== null && "get" in value ? value.get() : value;
+
+export const Config = Schema.object({
+  dreamAt: Schema.string().default("00:10"), digestAt: Schema.string().pattern(/^(?:[01]\d|2[0-3]):[0-5]\d$/).default("08:00").volatile(),
+  digestEnabled: Schema.boolean().default(true).volatile(),
+  dreamModel: Schema.string().volatile(), dreamExtraTools: Schema.array(Schema.string()).default(dreamSourceTools),
   dreamTokenBudget: Schema.number().default(0), dreamMaxSteps: Schema.natural().default(80),
 });
 
@@ -40,6 +49,10 @@ const paOnly = ["im_send", "send", "raise", "open_topic", "read_topic", "update_
   "memory_feedback", "mail_search", "mail_read", "mail_draft", "mail_send", ...dreamSourceTools];
 
 export function apply(ctx: Context, config: Config = {}): void {
+  ctx.inject(["settings"], child => {
+    child.effect(() => child.settings.configure({ auto: false }, ctx.fiber));
+  });
+  installProviderStatus(ctx);
   const own = (agent: Agent) => ["pa-main", "pa-info"].includes(String(agent.session.id));
   const isBrowser = (agent: Agent) => ctx.get("agentPresets")?.composedPreset(agent.ctx) === "browser";
   const pa = (agent: Agent) => own(agent) || isBrowser(agent);
@@ -63,8 +76,8 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   const data = process.env.PA_DATA_DIR!;
   const shutdown = new AbortController();
-  const drive = dreamDriver(ctx, {
-    model: config.dreamModel ?? "", extraTools: config.dreamExtraTools ?? dreamSourceTools, tokenBudget: config.dreamTokenBudget ?? 0,
+  const drive = () => dreamDriver(ctx, {
+    model: read(config.dreamModel) ?? "", extraTools: config.dreamExtraTools ?? dreamSourceTools, tokenBudget: config.dreamTokenBudget ?? 0,
     maxSteps: config.dreamMaxSteps ?? 80,
   }, shutdown.signal);
   let dreaming: Promise<JobResult> | undefined;
@@ -75,7 +88,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       const night = ctx.get("paMemoryDream");
       if (!bus || !night) return unavailable;
       const pending = (async (): Promise<JobResult> => {
-        const result = await night.run(date, drive);
+        const result = await night.run(date, drive());
         if (shutdown.signal.aborted) return unavailable;
         const ok = await publishDream(bus, date, result);
         const event = ok ? `dream.${result.status}` : undefined;
@@ -85,7 +98,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       dreaming = pending;
       return pending.finally(() => { if (dreaming === pending) dreaming = undefined; });
     } },
-    { name: "digest", at: config.digestAt ?? "08:00", run: async (date: string) => {
+    { name: "digest", at: () => read(config.digestEnabled) === false ? undefined : read(config.digestAt) ?? "08:00", run: async (date: string) => {
       const bus = ctx.get("paAgentmsg");
       if (!bus) return unavailable;
       await dreaming;
@@ -97,7 +110,13 @@ export function apply(ctx: Context, config: Config = {}): void {
     } },
   ];
   const tick = daily(join(data, "daily.json"), jobs);
-  ctx.provide("paJobs", { run: tick.run });
+  const listeners = new Set<() => void>();
+  const changed = () => { for (const listener of listeners) listener(); };
+  ctx.on("loader/volatile-update", changed);
+  ctx.provide("paJobs", { run: tick.run, nextDigestAt: tick.nextDigestAt, onChange(cb) {
+    listeners.add(cb);
+    return () => { listeners.delete(cb); };
+  } });
   const stopRequests = serveJobRequests(data, tick);
   // pa login：终端经本地套接字发起 DSH 的模型服务商登录，凭据由 DSH 自己存。
   const loginHost = (): LoginHost | undefined => {

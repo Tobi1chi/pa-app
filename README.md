@@ -40,6 +40,8 @@ bin/pa browser
 
 第一次在 [查看窗口](http://127.0.0.1:6087/vnc.html?autoconnect=1&resize=scale) 里登录常用网站。
 
+DSH 网页里可从对话右栏打开浏览器预览并接管。同机运行会用 pa-browser 的 `viewUrl` origin，也可将 `pa-ui.browserProxyTarget` 配成 DSH 宿主能访问的 noVNC origin，例如 `http://127.0.0.1:6087`。
+
 ## 飞书
 
 把应用信息写到 `run/data/pa-imgateway/feishu/config.json`（写法见 modules/pa-imgateway/feishu/README.md），`bin/pa restart`。给机器人发一句话，按它回的命令配对，形如 `bin/pa pair <码>`。
@@ -74,6 +76,8 @@ bin/pa mail add gmail
 ## 模型
 
 主 PA 和信息聚合默认 DeepSeek flash，浏览器助理在填了 OpenAI key 时用 gpt-6.1-terra。在 `.env` 里改。
+
+网页「模型分工」可实时编辑主 PA、信息聚合、浏览器和夜间整理的模型，并查看已登录的服务商。「打扰和审批」中的晨报时间和开关对应 `pa-shell.digestAt`、`pa-shell.digestEnabled`，其余偏好由消息总线和通道网关保存。
 
 模型写成 `服务商/模型`。除了 DeepSeek 直连和填了 key 的 `openai`，其他服务商都走 DSH 的 pi-ai 通道，用目录里的默认接口和模型。比如用 ChatGPT 订阅：先 `pa login openai-codex`（服务器上选设备码登录，按提示在浏览器里输码），再把模型写成 `openai-codex/gpt-6.1-terra`，`pa restart`。订阅额度和 Codex 共用，用完时请求会直接失败。
 
