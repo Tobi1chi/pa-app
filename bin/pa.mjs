@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // pa start | stop | restart | status | url | logs | doctor | browser | autostart | pair <码> | login [服务商] | logout <服务商> | mail … | sense status | dream | digest
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { requestJob } from "../packages/shell/src/job-requests.ts";
@@ -68,8 +68,15 @@ function setup() {
   // 网页设置写在这里，启动不再覆盖。旧版把发行配置整份复制进来，认出来就换成空用户层。
   const userPatch = join(profile, "cordis.patch.yml");
   if (!existsSync(userPatch) || readFileSync(userPatch, "utf8").startsWith("# PA 组装。")) writeFileSync(userPatch, "# 网页设置写在这里，覆盖发行配置。\n[]\n");
-  const nm = join(profile, "node_modules");
-  if (!existsSync(nm)) symlinkSync(join(root, "node_modules"), nm);
+  const nm = join(profile, "node_modules"), target = join(root, "node_modules");
+  const nmStat = lstatSync(nm, { throwIfNoEntry: false });
+  if (nmStat?.isSymbolicLink()) {
+    const same = existsSync(nm) && existsSync(target)
+      ? realpathSync(nm) === realpathSync(target)
+      : resolve(profile, readlinkSync(nm)) === target;
+    if (!same) unlinkSync(nm);
+  }
+  if (!lstatSync(nm, { throwIfNoEntry: false })) symlinkSync(target, nm);
   if (!existsSync(join(root, ".env")) && !process.env.PA_ENV) copyFileSync(join(root, "env.example"), join(root, ".env"));
   return use;
 }
