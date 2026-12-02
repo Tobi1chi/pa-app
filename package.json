@@ -15,6 +15,7 @@
     "modules/pa-mail/packages/*",
     "modules/pa-policy/packages/*",
     "modules/pa-agenda/packages/*",
+    "modules/pa-sense/packages/*",
     "modules/pa-imgateway/gateway/packages/*",
     "modules/pa-imgateway/feishu",
     "modules/pa-imgateway/telegram",

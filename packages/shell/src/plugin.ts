@@ -1,31 +1,50 @@
-import { spawn } from "node:child_process";
 import { join } from "node:path";
 import type { Context } from "@deepseek-ai/cordis";
 import Schema from "@deepseek-ai/schemastery";
 import type { Agent } from "@deepseek-ai/dsh-agent";
 import type {} from "@deepseek-ai/dsh-tools";
 import type {} from "@deepseek-ai/dsh-agent-preset-registry";
+import type {} from "@deepseek-ai/dsh-agent-default-model";
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
-import { daily } from "./daily.ts";
+import { daily, type Job, type JobResult, type PaJobs } from "./daily.ts";
+import { dreamDriver, dreamSourceTools, publishDream } from "./dream.ts";
+import { serveJobRequests } from "./job-requests.ts";
+import type {} from "@pa-agentmsg/dsh";
+
+export type { JobName, JobResult, PaJobs } from "./daily.ts";
+declare module "@deepseek-ai/cordis" {
+  interface Context { paJobs: PaJobs }
+}
 
 export const name = "pa-shell";
 export const inject = ["tools", "agents"];
-export interface Config { dreamAt?: string; digestAt?: string }
-export const Config: Schema<Config> = Schema.object({ dreamAt: Schema.string().default("00:10"), digestAt: Schema.string().default("08:00") });
+export interface Config {
+  dreamAt?: string;
+  digestAt?: string;
+  dreamModel?: string;
+  dreamExtraTools?: string[];
+  dreamTokenBudget?: number;
+  dreamMaxSteps?: number;
+}
+export const Config: Schema<Config> = Schema.object({
+  dreamAt: Schema.string().default("00:10"), digestAt: Schema.string().default("08:00"),
+  dreamModel: Schema.string(), dreamExtraTools: Schema.array(Schema.string()).default(dreamSourceTools),
+  dreamTokenBudget: Schema.number().default(0), dreamMaxSteps: Schema.natural().default(80),
+});
 
 // 只给主 PA 和信息聚合用的工具，coding agent 看不到。浏览器助理自己限制。
 const paOnly = ["im_send", "send", "raise", "open_topic", "read_topic", "update_card", "watch", "browser", "calendar", "todo",
-  "memory_feedback", "mail_search", "mail_read", "mail_draft", "mail_send"];
+  "memory_feedback", "mail_search", "mail_read", "mail_draft", "mail_send", ...dreamSourceTools];
 
 export function apply(ctx: Context, config: Config = {}): void {
-  const logger = ctx.logger(name);
   const own = (agent: Agent) => ["pa-main", "pa-info"].includes(String(agent.session.id));
   const isBrowser = (agent: Agent) => ctx.get("agentPresets")?.composedPreset(agent.ctx) === "browser";
   const pa = (agent: Agent) => own(agent) || isBrowser(agent);
   ctx.on("agent/created", function ({ agent }) {
-    if (pa(agent)) return;
+    if (pa(agent) || ctx.get("agentPresets")?.composedPreset(agent.ctx) === "dream") return undefined;
     const deny = [...paOnly, "pa_read"].filter(tool => ctx.tools.get(tool));
     if (deny.length) agent.ctx.tools.restrict({ deny });
+    return undefined;
   });
 
   // 主 PA、信息聚合和它们的子助理每轮开头知道现在几点
@@ -40,23 +59,43 @@ export function apply(ctx: Context, config: Config = {}): void {
   });
 
   const data = process.env.PA_DATA_DIR!;
-  const jobs = [
-    { name: "dream", at: config.dreamAt ?? "00:10", run: () => new Promise<boolean>(resolve => {
-      const bin = (n: string) => join(import.meta.dirname, "../../../node_modules/.bin", n);
-      const child = spawn(bin("pa-agentmsg"), ["run", "--kind", "dream", "--", bin("pa-mem-dream"), join(data, "pa-mem")], { stdio: ["ignore", "ignore", "pipe"] });
-      let error = "";
-      child.stderr.on("data", b => { error = (error + b).slice(-400); });
-      child.once("error", () => resolve(false));
-      child.once("close", code => { if (code) logger.warn(`夜间整理没跑完。${error}`); resolve(!code); });
-    }) },
+  const shutdown = new AbortController();
+  const drive = dreamDriver(ctx, {
+    model: config.dreamModel ?? "", extraTools: config.dreamExtraTools ?? dreamSourceTools, tokenBudget: config.dreamTokenBudget ?? 0,
+    maxSteps: config.dreamMaxSteps ?? 80,
+  }, shutdown.signal);
+  let dreaming: Promise<JobResult> | undefined;
+  const unavailable = { status: "unavailable", ok: false } as const;
+  const jobs: Job[] = [
+    { name: "dream", at: config.dreamAt ?? "00:10", run: async (date: string) => {
+      const bus = ctx.get("paAgentmsg");
+      const night = ctx.get("paMemoryDream");
+      if (!bus || !night) return unavailable;
+      const pending = (async (): Promise<JobResult> => {
+        const result = await night.run(date, drive);
+        if (shutdown.signal.aborted) return unavailable;
+        const ok = await publishDream(bus, date, result);
+        const event = ok ? `dream.${result.status}` : undefined;
+        return { status: ok ? result.status : "failed", ok, event,
+          ...(result.status === "done" ? { newFacts: result.note.added.map(f => ({ id: f.factId, text: f.text })) } : {}) };
+      })();
+      dreaming = pending;
+      return pending.finally(() => { if (dreaming === pending) dreaming = undefined; });
+    } },
     { name: "digest", at: config.digestAt ?? "08:00", run: async (date: string) => {
-      const bus = ctx.get("paAgentmsg") as { publish(e: object): Promise<{ accepted: boolean; duplicate: boolean }> } | undefined;
-      if (!bus) return false;
-      const r = await bus.publish({ id: `info-digest:${date}`, kind: "digest.morning", source: "pa-shell", occurredAt: new Date().toISOString(), asked: false, summary: "请整理待看。", refs: [], trust: "system" });
-      return r.accepted || r.duplicate;
+      const bus = ctx.get("paAgentmsg");
+      if (!bus) return unavailable;
+      await dreaming;
+      if (shutdown.signal.aborted) return unavailable;
+      const r = await bus.publish({ id: `info-digest:${date}`, kind: "digest.morning", source: "pa-shell", occurredAt: new Date().toISOString(),
+        asked: false, summary: `请发 ${date} 的晨报，先向 info 取待看，收到答复后再发。`, refs: [], trust: "system" });
+      const ok = r.accepted || r.duplicate;
+      return { status: ok ? "done" : "failed", ok, event: ok ? "digest.morning" : undefined };
     } },
   ];
   const tick = daily(join(data, "daily.json"), jobs);
+  ctx.provide("paJobs", { run: tick.run });
+  const stopRequests = serveJobRequests(data, tick);
   const timer = setInterval(() => void tick(), 30_000).unref();
-  ctx.effect(() => () => clearInterval(timer), "pa-shell daily");
+  ctx.effect(() => () => { clearInterval(timer); stopRequests(); shutdown.abort(); }, "pa-shell daily");
 }

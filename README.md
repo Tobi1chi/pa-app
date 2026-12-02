@@ -65,7 +65,8 @@ bin/pa mail add gmail
 | `pa browser` | 装好浏览器后生成并启动用户服务 |
 | `pa autostart` | 开机自启 |
 | `pa pair <码>`、`pa mail …` | 通道配对、管理邮箱账号 |
-| `pa dream` | 立刻整理一次记忆。平时每晚 00:10 自动跑，错过会补 |
+| `pa dream` | 让正在运行的 PA 立刻执行今天的夜间整理任务。平时每晚 00:10 自动跑，错过会补 |
+| `pa digest` | 让正在运行的 PA 发布今天的晨报任务 |
 
 数据都在 `run/`。`run/data` 是记忆、日程、消息，`run/home` 是 DSH 会话，搬家时整个目录拷走。
 

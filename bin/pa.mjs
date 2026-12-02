@@ -1,13 +1,17 @@
 #!/usr/bin/env node
-// pa start | stop | restart | status | url | logs | doctor | browser | autostart | pair <码> | mail … | dream
+// pa start | stop | restart | status | url | logs | doctor | browser | autostart | pair <码> | mail … | sense status | dream | digest
 import { spawn, spawnSync } from "node:child_process";
 import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { requestJob } from "../packages/shell/src/job-requests.ts";
 const root = resolve(import.meta.dirname, ".."), run = resolve(process.env.PA_RUN ?? join(root, "run"));
 const home = join(run, "home"), data = join(run, "data"), profile = join(home, "profiles/pa"), pidFile = join(run, "pa.pid"), log = join(run, "pa.log");
 const [cmd = "status", ...rest] = process.argv.slice(2);
 const bin = name => join(root, "node_modules/.bin", name);
+
+// 主 PA 的口吻：运行目录下的 persona.md（或 PA_PERSONA_FILE 指的文件），没有就用默认口吻。
+const readPersona = file => existsSync(file) ? readFileSync(file, "utf8").trim() : "";
 
 function env() {
   const out = { ...process.env }, file = process.env.PA_ENV ?? join(root, ".env");
@@ -26,14 +30,17 @@ function env() {
     ...(proxy ? { https_proxy: proxy, NODE_USE_ENV_PROXY: "1", no_proxy: [...new Set([out.no_proxy || "127.0.0.1,localhost,api.deepseek.com", ...local])].join(",") } : {}),
     PA_DATA_DIR: data, PA_WORKSPACE: join(data, "workspace"), PA_PAIR_COMMAND: `${join(root, "bin/pa")} pair`, PA_MAIL_DIR: join(data, "pa-mail"),
     PA_MEMORY_DB: join(data, "pa-mem/mem.db"), PA_DAYLOG_DIR: join(data, "pa-mem/daylog"),
+    PA_RECENT_DIALOGUE_READERS: "pa-info",
+    PA_PERSONA: readPersona(out.PA_PERSONA_FILE ?? join(run, "persona.md")),
     PA_MAIN_MODEL: out.PA_MAIN_MODEL || (out.DEEPSEEK_API_KEY ? flash : terra), PA_BROWSER_MODEL: out.PA_BROWSER_MODEL || (out.OPENAI_API_KEY ? terra : flash),
     PA_INFO_MODEL: out.PA_INFO_MODEL || (out.DEEPSEEK_API_KEY ? flash : terra),
+    PA_DREAM_MODEL: out.PA_DREAM_MODEL || (out.DEEPSEEK_API_KEY ? flash : terra),
     PA_CHAT_PROVIDER: "openai", PA_CHAT_MODEL: out.PA_CHAT_MODEL || "deepseek-flash",
     PA_CHAT_URL: out.PA_CHAT_URL || "https://api.deepseek.com/chat/completions",
     PA_CHAT_API_KEY: out.PA_CHAT_API_KEY || out.DEEPSEEK_API_KEY || "",
   };
 }
-const bundles = ["@pa-mem/dsh", "@pa-agentmsg/dsh", "@pa-imgateway/dsh", "@pa-imgateway/feishu", "@pa-imgateway/telegram", "@pa-browser/dsh", "@pa-mail/dsh", "@pa-policy/dsh", "@pa-agenda/dsh", "@pa-ui/dsh", "@pa-app/shell"];
+const bundles = ["@pa-mem/dsh", "@pa-agentmsg/dsh", "@pa-imgateway/dsh", "@pa-imgateway/feishu", "@pa-imgateway/telegram", "@pa-browser/dsh", "@pa-sense/dsh", "@pa-mail/dsh", "@pa-policy/dsh", "@pa-agenda/dsh", "@pa-ui/dsh", "@pa-app/shell"];
 function setup() {
   for (const d of [profile, join(data, "pa-mem"), join(data, "pa-mail"), join(data, "workspace")]) mkdirSync(d, { recursive: true, mode: 0o700 });
   const channel = name => existsSync(join(data, "pa-imgateway", name, "config.json"));
@@ -101,15 +108,33 @@ function autostart() {
   writeFileSync(join(dir, "pa.service"), `[Unit]\nDescription=Personal Agent\nAfter=network-online.target\n[Service]\nType=oneshot\nRemainAfterExit=yes\nEnvironment="PATH=${process.env.PATH}" "PA_RUN=${run}"${process.env.PA_ENV ? ` "PA_ENV=${process.env.PA_ENV}"` : ""}\nExecStart="${me}" start\nExecStop="${me}" stop\n[Install]\nWantedBy=default.target\n`);
   for (const a of [["daemon-reload"], ["enable", ...(process.env.PA_UNIT_DIR ? ["--runtime"] : []), "--now", "pa.service"]]) spawnSync("systemctl", ["--user", ...a], { stdio: "inherit" });
 }
+async function job(name) {
+  try {
+    const pid = existsSync(pidFile) ? Number(readFileSync(pidFile, "utf8")) : 0;
+    const running = () => {
+      if (!Number.isSafeInteger(pid) || pid <= 0) return false;
+      try { process.kill(pid, 0); return true; } catch { return false; }
+    };
+    if (!running()) throw new Error("PA 没在运行。");
+    const result = await requestJob(data, pid, name, running);
+    console.log(JSON.stringify(result));
+    if (!result.ok || result.status !== "done") process.exitCode = 1;
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
+}
 const commands = {
   doctor, browser, autostart,
   setup: () => console.log("模块", setup().join(" ")), start, stop, restart: async () => { await stop(); await start(); },
   status: () => console.log(alive() ? `运行中 ${url() ?? ""}` : "没在运行"), url: () => console.log(url() ?? "没在运行"),
   logs: () => spawnSync("tail", ["-n", "100", "-f", log], { stdio: "inherit" }),
-  dream: () => process.exit(spawnSync(bin("pa-agentmsg"), ["run", "--kind", "dream", "--", bin("pa-mem-dream"), join(data, "pa-mem")], { env: env(), stdio: "inherit" }).status ?? 1),
+  dream: () => job("dream"), digest: () => job("digest"),
   pair: () => process.exit(spawnSync(bin("pa-imgateway"), ["--data-dir", data, rest.length ? "pair" : "pairs", ...rest], { env: env(), stdio: "inherit" }).status ?? 1),
   mail: () => process.exit(spawnSync(bin("pa-mail"), rest, { env: env(), stdio: "inherit" }).status ?? 1),
+  sense: () => process.exit(spawnSync(bin("pa-sense"), rest.length ? rest : ["status"],
+    { env: { ...process.env, PA_DATA_DIR: data }, stdio: "inherit" }).status ?? 1),
   dump: () => process.exit(spawnSync(bin("dsh"), ["--profile", "pa", "--dump-config"], { env: env(), stdio: "inherit" }).status ?? 1),
 };
-if (!commands[cmd]) { console.log("pa start | stop | restart | status | url | logs | doctor | browser | autostart | pair <码> | mail … | dream"); process.exit(2); }
+if (!commands[cmd]) { console.log("pa start | stop | restart | status | url | logs | doctor | browser | autostart | pair <码> | mail … | sense status | dream | digest"); process.exit(2); }
 await commands[cmd]();
