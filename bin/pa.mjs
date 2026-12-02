@@ -64,7 +64,10 @@ function setup() {
   if (process.env.PA_TEST_BUNDLE) use.push(process.env.PA_TEST_BUNDLE);
   writeFileSync(join(profile, "package.json"), JSON.stringify({ name: "pa", private: true, dependencies: {}, dsh: { profile: { bundles: ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app", ...use] } } }, null, 2));
   writeFileSync(join(profile, "cordis.yml"), "[]\n");
-  copyFileSync(join(root, "profile/cordis.patch.yml"), join(profile, "cordis.patch.yml"));
+  // 发行配置 profile/cordis.patch.yml 由 @pa-app/shell 作为 bundle 层加载；profile 自己的 patch 是用户层，
+  // 网页设置写在这里，启动不再覆盖。旧版把发行配置整份复制进来，认出来就换成空用户层。
+  const userPatch = join(profile, "cordis.patch.yml");
+  if (!existsSync(userPatch) || readFileSync(userPatch, "utf8").startsWith("# PA 组装。")) writeFileSync(userPatch, "# 网页设置写在这里，覆盖发行配置。\n[]\n");
   const nm = join(profile, "node_modules");
   if (!existsSync(nm)) symlinkSync(join(root, "node_modules"), nm);
   if (!existsSync(join(root, ".env")) && !process.env.PA_ENV) copyFileSync(join(root, "env.example"), join(root, ".env"));
