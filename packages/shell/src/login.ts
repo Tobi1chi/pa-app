@@ -1,7 +1,7 @@
 // pa login：在终端里登录 DSH 的模型服务商（pi-ai 的 OAuth 或交互式密钥）。
 // 登录流程跑在 PA 进程里，凭据由 DSH 自己存；终端只负责显示网址、验证码和回答提问。
 // 两边经运行目录下一个只有本人能访问的 Unix 套接字逐行交换 JSON。
-import { chmodSync, existsSync, unlinkSync } from "node:fs";
+import { chmodSync, lstatSync, unlinkSync } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -36,7 +36,17 @@ export function findFlow(flows: readonly LoginFlow[], target: string) {
 
 export function serveLogins(data: string, host: () => LoginHost | undefined) {
   const path = loginSocket(data);
-  if (existsSync(path)) unlinkSync(path);
+  const report = (error: NodeJS.ErrnoException) => {
+    const tooLong = error.code === "ENAMETOOLONG" || (error.code === "EINVAL" && Buffer.byteLength(path) > 100);
+    const hint = tooLong ? "，请把 PA_RUN 设为更短的路径后重启" : "";
+    console.error(`[pa-shell] 无法启用终端登录（${path}）：${error.message}${hint}`);
+  };
+  try {
+    if (lstatSync(path, { throwIfNoEntry: false })) unlinkSync(path);
+  } catch (error) {
+    report(error as NodeJS.ErrnoException);
+    return () => {};
+  }
   const server = createServer(socket => {
     const abort = new AbortController();
     const answers = new Map<number, { resolve(v: string): void; reject(e: Error): void }>();
@@ -93,9 +103,12 @@ export function serveLogins(data: string, host: () => LoginHost | undefined) {
       }
     });
   });
+  server.on("error", report);
   server.listen(path, () => { try { chmodSync(path, 0o600); } catch { /* 已被关掉 */ } });
-  server.on("error", () => {});
-  return () => { server.close(); if (existsSync(path)) unlinkSync(path); };
+  return () => {
+    server.close();
+    try { if (lstatSync(path, { throwIfNoEntry: false })) unlinkSync(path); } catch {}
+  };
 }
 
 /** 终端一侧：显示通知，回答提问。ask 在问题被撤下时会收到 abort。返回 null 表示用户不想答。 */
@@ -112,7 +125,13 @@ export function requestLogin(data: string, request: LoginRequest, terminal: Logi
     const pending = new Map<number, AbortController>();
     let code = 1;
     socket.on("error", (error: NodeJS.ErrnoException) => {
-      terminal.print(error.code === "ENOENT" || error.code === "ECONNREFUSED" ? "PA 没在运行，先 pa start。" : `连不上 PA：${error.message}`);
+      const tooLong = error.code === "ENAMETOOLONG" || (error.code === "EINVAL" && Buffer.byteLength(loginSocket(data)) > 100);
+      const msg = error.code === "ENOENT" || error.code === "ECONNREFUSED"
+        ? "连不上终端登录服务（PA 没在运行请先 pa start，或用 pa logs 查看原因）。"
+        : tooLong
+          ? `终端登录套接字路径过长，请把 PA_RUN 设为更短的路径：${error.message}`
+          : `连不上 PA：${error.message}`;
+      terminal.print(msg);
       resolve(1);
     });
     socket.on("close", () => { for (const c of pending.values()) c.abort(); resolve(code); });

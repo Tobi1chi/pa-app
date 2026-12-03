@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // pa start | stop | restart | status | url | logs | doctor | browser | autostart | pair <码> | login [服务商] | logout <服务商> | mail … | sense status | dream | digest
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { requestJob } from "../packages/shell/src/job-requests.ts";
@@ -56,6 +56,12 @@ function env() {
 }
 const bundles = ["@pa-mem/dsh", "@pa-agentmsg/dsh", "@pa-imgateway/dsh", "@pa-imgateway/feishu", "@pa-imgateway/telegram", "@pa-browser/dsh", "@pa-sense/dsh", "@pa-mail/dsh", "@pa-policy/dsh", "@pa-agenda/dsh", "@pa-ui/dsh", "@pa-app/shell"];
 function setup() {
+  const nm = join(profile, "node_modules"), target = join(root, "node_modules");
+  const nmStat = lstatSync(nm, { throwIfNoEntry: false });
+  if (nmStat && !nmStat.isSymbolicLink()) {
+    console.error(`${nm} 已存在且不是软链接。请先移走或删除它，再重试。`);
+    process.exit(1);
+  }
   for (const d of [profile, join(data, "pa-mem"), join(data, "pa-mail"), join(data, "workspace")]) mkdirSync(d, { recursive: true, mode: 0o700 });
   const channel = name => existsSync(join(data, "pa-imgateway", name, "config.json"));
   const off = new Set((process.env.PA_OFF ?? "").split(",").filter(Boolean));
@@ -68,8 +74,17 @@ function setup() {
   // 网页设置写在这里，启动不再覆盖。旧版把发行配置整份复制进来，认出来就换成空用户层。
   const userPatch = join(profile, "cordis.patch.yml");
   if (!existsSync(userPatch) || readFileSync(userPatch, "utf8").startsWith("# PA 组装。")) writeFileSync(userPatch, "# 网页设置写在这里，覆盖发行配置。\n[]\n");
-  const nm = join(profile, "node_modules");
-  if (!existsSync(nm)) symlinkSync(join(root, "node_modules"), nm);
+  if (nmStat?.isSymbolicLink()) {
+    const same = existsSync(nm) && existsSync(target)
+      ? realpathSync(nm) === realpathSync(target)
+      : resolve(profile, readlinkSync(nm)) === target;
+    if (!same) {
+      unlinkSync(nm);
+      symlinkSync(target, nm);
+    }
+  } else {
+    symlinkSync(target, nm);
+  }
   if (!existsSync(join(root, ".env")) && !process.env.PA_ENV) copyFileSync(join(root, "env.example"), join(root, ".env"));
   return use;
 }
@@ -80,12 +95,19 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const url = () => existsSync(log) ? /dsh web: (\S+)/.exec(readFileSync(log, "utf8").split("=== start").at(-1))?.[1] : undefined;
 async function start() {
   if (alive()) return console.log("已经在运行", url() ?? "");
+  if (!existsSync(bin("dsh"))) {
+    console.error(`找不到 ${bin("dsh")}。请在 ${root} 运行 npm install --ignore-scripts && npm run build，再重试。`);
+    process.exit(1);
+  }
   const use = setup(), e = env();
   if (!e.DEEPSEEK_API_KEY && !e.OPENAI_API_KEY) { console.error(`先在 ${join(root, ".env")} 里填 DEEPSEEK_API_KEY`); process.exit(1); }
   const fd = openSync(log, "a", 0o600);
   writeFileSync(fd, `=== start ${new Date().toISOString()}\n`);
   const child = spawn(bin("dsh"), ["--profile", "pa", "--no-open", "--port", e.PA_PORT || "8765", ...rest], { cwd: join(data, "workspace"), env: e, detached: true, stdio: ["ignore", fd, fd] });
-  closeSync(fd); child.unref(); writeFileSync(pidFile, String(child.pid));
+  closeSync(fd);
+  child.once("error", error => { console.error(`DSH 启动失败：${error.message}`); process.exit(1); });
+  if (child.pid === undefined) return;
+  child.unref(); writeFileSync(pidFile, String(child.pid));
   for (let i = 0; i < 120; i++) { await sleep(500); if (url()) break; if (!alive()) break; }
   if (!alive() || !url()) { console.error("没起来，看", log); process.exit(1); }
   console.log("模块", use.map(u => u.replace(/^@(pa-)?/, "").replace(/\/dsh$/, "")).join("、"));
@@ -110,20 +132,35 @@ async function doctor() {
   if (e.PA_EMBED_URL) { const r = await post(e.PA_EMBED_URL, { model: e.PA_EMBED_MODEL, input: ["hi"] }); say(r === 200, "向量模型", `返回 ${r}`); } else say(false, "向量模型（选填）", "没填就只做关键词检索");
   if (e.PA_RERANK_URL) { const r = await post(e.PA_RERANK_URL, { model: e.PA_RERANK_MODEL, query: "a", documents: ["b"] }); say(r === 200, "重排模型", `返回 ${r}`); }
   let chrome = false; try { const c = JSON.parse(readFileSync(join(data, "pa-browser/config.json"), "utf8")); chrome = (await fetch(`http://127.0.0.1:${c.cdpPort ?? 47831}/json/version`)).ok; } catch { try { chrome = (await fetch("http://127.0.0.1:47831/json/version")).ok; } catch {} }
-  say(chrome, "浏览器", "装好 Chrome、TigerVNC、noVNC 后运行 pa browser");
+  say(chrome, "浏览器", process.platform === "linux" ? "装好 Chrome、TigerVNC、noVNC 后运行 pa browser" : "仅支持 Linux");
   say(existsSync(join(data, "pa-imgateway/feishu/config.json")), "飞书（选填）", "见 README");
 }
+function requireLinux(command) {
+  if (process.platform === "linux") return;
+  console.error(`pa ${command} 依赖 systemd，仅支持 Linux。`);
+  process.exit(1);
+}
+function systemctl(...args) {
+  const result = spawnSync("systemctl", ["--user", ...args], { stdio: "inherit" });
+  if (result.status === 0) return;
+  console.error(`systemctl --user ${args.join(" ")} 失败：${result.error?.message ?? result.signal ?? `退出码 ${result.status}`}`);
+  process.exit(result.status ?? 1);
+}
 function browser() {
+  requireLinux("browser");
   const code = cli("pa-browser", ["install", "--data-dir", join(data, "pa-browser")], { env: env(), stdio: "inherit" });
   if (code) process.exit(code);
-  for (const a of [["daemon-reload"], ["enable", "--now", "pa-browser-chrome.service", "pa-browser-view.service"]]) spawnSync("systemctl", ["--user", ...a], { stdio: "inherit" });
+  systemctl("daemon-reload");
+  systemctl("enable", "--now", "pa-browser-chrome.service", "pa-browser-view.service");
 }
 // 开机自启：开机时跑一次 pa start
 function autostart() {
+  requireLinux("autostart");
   const dir = process.env.PA_UNIT_DIR ?? join(homedir(), ".config/systemd/user"), me = join(root, "bin/pa");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "pa.service"), `[Unit]\nDescription=Personal Agent\nAfter=network-online.target\n[Service]\nType=oneshot\nRemainAfterExit=yes\nEnvironment="PATH=${process.env.PATH}" "PA_RUN=${run}"${process.env.PA_ENV ? ` "PA_ENV=${process.env.PA_ENV}"` : ""}\nExecStart="${me}" start\nExecStop="${me}" stop\n[Install]\nWantedBy=default.target\n`);
-  for (const a of [["daemon-reload"], ["enable", ...(process.env.PA_UNIT_DIR ? ["--runtime"] : []), "--now", "pa.service"]]) spawnSync("systemctl", ["--user", ...a], { stdio: "inherit" });
+  systemctl("daemon-reload");
+  systemctl("enable", ...(process.env.PA_UNIT_DIR ? ["--runtime"] : []), "--now", "pa.service");
 }
 async function job(name) {
   try {
