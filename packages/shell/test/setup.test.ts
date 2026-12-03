@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { lstatSync, mkdirSync, mkdtempDisposableSync, readlinkSync, symlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempDisposableSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -48,4 +48,23 @@ test("setup 替换运行 profile 里失效或指向旧目录的 node_modules 软
   const third = runSetup(runDir, envFile);
   assert.equal(third.status, 0, third.stderr);
   assert.equal(resolve(profile, readlinkSync(nm)), expected);
+});
+
+test("setup 拒绝并保留复制过来的 node_modules 目录或文件", () => {
+  using dir = mkdtempDisposableSync(join(tmpdir(), "pa-setup-copy-"));
+  const envFile = join(dir.path, ".env");
+  for (const kind of ["directory", "file"]) {
+    const runDir = join(dir.path, kind);
+    const profile = join(runDir, "home/profiles/pa");
+    const nm = join(profile, "node_modules");
+    const copied = kind === "directory" ? join(nm, "copied-dependency") : nm;
+    mkdirSync(kind === "directory" ? nm : profile, { recursive: true });
+    writeFileSync(copied, "keep me");
+
+    const result = runSetup(runDir, envFile);
+    assert.equal(result.status, 1, result.stderr);
+    assert.ok(result.stderr.includes(nm));
+    assert.match(result.stderr, /请先移走或删除/);
+    assert.equal(readFileSync(copied, "utf8"), "keep me");
+  }
 });

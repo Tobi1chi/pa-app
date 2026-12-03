@@ -1,7 +1,7 @@
 // pa login：在终端里登录 DSH 的模型服务商（pi-ai 的 OAuth 或交互式密钥）。
 // 登录流程跑在 PA 进程里，凭据由 DSH 自己存；终端只负责显示网址、验证码和回答提问。
 // 两边经运行目录下一个只有本人能访问的 Unix 套接字逐行交换 JSON。
-import { chmodSync, existsSync, unlinkSync } from "node:fs";
+import { chmodSync, lstatSync, unlinkSync } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -36,7 +36,17 @@ export function findFlow(flows: readonly LoginFlow[], target: string) {
 
 export function serveLogins(data: string, host: () => LoginHost | undefined) {
   const path = loginSocket(data);
-  if (existsSync(path)) unlinkSync(path);
+  const report = (error: unknown) => console.error(`[pa-shell] 无法启用终端登录（${path}）：${error instanceof Error ? error.message : error}`);
+  const maxBytes = process.platform === "darwin" ? 103 : process.platform === "linux" ? 107 : undefined;
+  try {
+    if (maxBytes && Buffer.byteLength(path) > maxBytes) {
+      throw new Error(`Unix 套接字路径超过 ${maxBytes} 字节。请把 PA_RUN 设为更短的路径后重启。`);
+    }
+    if (lstatSync(path, { throwIfNoEntry: false })) unlinkSync(path);
+  } catch (error) {
+    report(error);
+    return () => {};
+  }
   const server = createServer(socket => {
     const abort = new AbortController();
     const answers = new Map<number, { resolve(v: string): void; reject(e: Error): void }>();
@@ -93,9 +103,9 @@ export function serveLogins(data: string, host: () => LoginHost | undefined) {
       }
     });
   });
+  server.on("error", report);
   server.listen(path, () => { try { chmodSync(path, 0o600); } catch { /* 已被关掉 */ } });
-  server.on("error", () => {});
-  return () => { server.close(); if (existsSync(path)) unlinkSync(path); };
+  return () => { server.close(); };
 }
 
 /** 终端一侧：显示通知，回答提问。ask 在问题被撤下时会收到 abort。返回 null 表示用户不想答。 */
