@@ -39,14 +39,15 @@ test("监听前移除迁移后失效的登录套接字软链接", t => {
   assert.equal(listen.mock.callCount(), 1);
 });
 
-test("登录套接字路径超过字节上限时提示缩短 PA_RUN", {
+test("登录套接字路径过长时提示缩短 PA_RUN", {
   skip: !["darwin", "linux"].includes(process.platform),
-}, t => {
+}, async t => {
   using dir = mkdtempDisposableSync("/tmp/pal-");
   const data = join(dir.path, "测".repeat(40));
   mkdirSync(data);
   const report = t.mock.method(console, "error", () => {});
   const stop = serveLogins(data, () => undefined);
+  await ready();
   stop();
   assert.equal(report.mock.callCount(), 1);
   const [message] = report.mock.calls[0]!.arguments;
@@ -114,6 +115,7 @@ test("流程撤下的问题终端不再等，列表和退出登录可用，找�
 test("PA 没在运行时提示先启动", async () => {
   const { out, term } = terminal(async () => null);
   assert.equal(await requestLogin("/tmp/pal-none-" + process.pid, { op: "list" }, term), 1);
-  assert.deepEqual(out, ["PA 没在运行，先 pa start。"]);
+  assert.match(out[0], /pa start/);
+  assert.match(out[0], /pa logs/);
   assert.equal(findFlow(flows, "openai-codex")?.label, "OpenAI Codex");
 });

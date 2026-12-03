@@ -78,9 +78,13 @@ function setup() {
     const same = existsSync(nm) && existsSync(target)
       ? realpathSync(nm) === realpathSync(target)
       : resolve(profile, readlinkSync(nm)) === target;
-    if (!same) unlinkSync(nm);
+    if (!same) {
+      unlinkSync(nm);
+      symlinkSync(target, nm);
+    }
+  } else {
+    symlinkSync(target, nm);
   }
-  if (!lstatSync(nm, { throwIfNoEntry: false })) symlinkSync(target, nm);
   if (!existsSync(join(root, ".env")) && !process.env.PA_ENV) copyFileSync(join(root, "env.example"), join(root, ".env"));
   return use;
 }
@@ -128,7 +132,7 @@ async function doctor() {
   if (e.PA_EMBED_URL) { const r = await post(e.PA_EMBED_URL, { model: e.PA_EMBED_MODEL, input: ["hi"] }); say(r === 200, "向量模型", `返回 ${r}`); } else say(false, "向量模型（选填）", "没填就只做关键词检索");
   if (e.PA_RERANK_URL) { const r = await post(e.PA_RERANK_URL, { model: e.PA_RERANK_MODEL, query: "a", documents: ["b"] }); say(r === 200, "重排模型", `返回 ${r}`); }
   let chrome = false; try { const c = JSON.parse(readFileSync(join(data, "pa-browser/config.json"), "utf8")); chrome = (await fetch(`http://127.0.0.1:${c.cdpPort ?? 47831}/json/version`)).ok; } catch { try { chrome = (await fetch("http://127.0.0.1:47831/json/version")).ok; } catch {} }
-  say(chrome, "浏览器", "装好 Chrome、TigerVNC、noVNC 后运行 pa browser");
+  say(chrome, "浏览器", process.platform === "linux" ? "装好 Chrome、TigerVNC、noVNC 后运行 pa browser" : "仅支持 Linux");
   say(existsSync(join(data, "pa-imgateway/feishu/config.json")), "飞书（选填）", "见 README");
 }
 function requireLinux(command) {

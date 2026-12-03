@@ -36,15 +36,15 @@ export function findFlow(flows: readonly LoginFlow[], target: string) {
 
 export function serveLogins(data: string, host: () => LoginHost | undefined) {
   const path = loginSocket(data);
-  const report = (error: unknown) => console.error(`[pa-shell] 无法启用终端登录（${path}）：${error instanceof Error ? error.message : error}`);
-  const maxBytes = process.platform === "darwin" ? 103 : process.platform === "linux" ? 107 : undefined;
+  const report = (error: NodeJS.ErrnoException) => {
+    const tooLong = error.code === "ENAMETOOLONG" || (error.code === "EINVAL" && Buffer.byteLength(path) > 100);
+    const hint = tooLong ? "，请把 PA_RUN 设为更短的路径后重启" : "";
+    console.error(`[pa-shell] 无法启用终端登录（${path}）：${error.message}${hint}`);
+  };
   try {
-    if (maxBytes && Buffer.byteLength(path) > maxBytes) {
-      throw new Error(`Unix 套接字路径超过 ${maxBytes} 字节。请把 PA_RUN 设为更短的路径后重启。`);
-    }
     if (lstatSync(path, { throwIfNoEntry: false })) unlinkSync(path);
   } catch (error) {
-    report(error);
+    report(error as NodeJS.ErrnoException);
     return () => {};
   }
   const server = createServer(socket => {
@@ -105,7 +105,10 @@ export function serveLogins(data: string, host: () => LoginHost | undefined) {
   });
   server.on("error", report);
   server.listen(path, () => { try { chmodSync(path, 0o600); } catch { /* 已被关掉 */ } });
-  return () => { server.close(); };
+  return () => {
+    server.close();
+    try { if (lstatSync(path, { throwIfNoEntry: false })) unlinkSync(path); } catch {}
+  };
 }
 
 /** 终端一侧：显示通知，回答提问。ask 在问题被撤下时会收到 abort。返回 null 表示用户不想答。 */
@@ -122,7 +125,13 @@ export function requestLogin(data: string, request: LoginRequest, terminal: Logi
     const pending = new Map<number, AbortController>();
     let code = 1;
     socket.on("error", (error: NodeJS.ErrnoException) => {
-      terminal.print(error.code === "ENOENT" || error.code === "ECONNREFUSED" ? "PA 没在运行，先 pa start。" : `连不上 PA：${error.message}`);
+      const tooLong = error.code === "ENAMETOOLONG" || (error.code === "EINVAL" && Buffer.byteLength(loginSocket(data)) > 100);
+      const msg = error.code === "ENOENT" || error.code === "ECONNREFUSED"
+        ? "连不上终端登录服务（PA 没在运行请先 pa start，或用 pa logs 查看原因）。"
+        : tooLong
+          ? `终端登录套接字路径过长，请把 PA_RUN 设为更短的路径：${error.message}`
+          : `连不上 PA：${error.message}`;
+      terminal.print(msg);
       resolve(1);
     });
     socket.on("close", () => { for (const c of pending.values()) c.abort(); resolve(code); });
