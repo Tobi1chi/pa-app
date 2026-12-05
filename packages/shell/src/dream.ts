@@ -10,7 +10,7 @@ import type { PaAgentmsg } from "@pa-agentmsg/dsh";
 import type {} from "@pa-agenda/dsh";
 import { defineTool } from "@deepseek-ai/dsh-tools";
 
-const dreamTools = ["daylog_read", "history_search", "memory_search", "memory_history", "negatives", "memory_propose", "dream_note", "dream_finish"];
+const dreamTools = ["daylog_overview", "daylog_turn", "daylog_result", "history_search", "memory_search", "memory_history", "negatives", "memory_propose", "dream_note", "dream_finish"];
 export const dreamSourceTools = ["source_list", "source_search", "source_read"];
 
 type NightResult = { status: "done"; note: DreamNote; digest?: MorningMemoryDigest | null } | { status: "failed" };
@@ -90,6 +90,7 @@ export function dreamDriver(ctx: Context, config: { model: string; extraTools: s
         run.bind(agent.session.id);
         scope.tools.restrict({ allow: [...dreamTools, ...config.extraTools] });
         ctx.get("paAgentmsg")?.mountDreamSurfacing(scope, run.date);
+        ctx.get("paAgentmsg")?.mountDreamCards(scope);
         if (config.extraTools.includes("calendar") || config.extraTools.includes("todo")) mountAgenda(scope);
         let used = 0, reported = 0, priorEstimate = 0;
         let warned = false;
@@ -124,7 +125,7 @@ export function dreamDriver(ctx: Context, config: { model: string; extraTools: s
     try {
       signal.throwIfAborted();
       const rules = ctx.get("paAgentmsg")?.attentionRules();
-      const opening = `今晚笔记日期是 ${run.date}。先用 daylog_read 看昨晚和此前没读完的原文。`;
+      const opening = `今晚笔记日期是 ${run.date}。先用 daylog_overview 看昨晚和此前没看完的日志目录。`;
       agent.followup(createUserMessage({ content: [{ type: "text",
         text: rules ? `${opening}\n用户交代过的信息筛选规则：\n${rules}` : opening,
       }], source: { kind: "user" } }));
