@@ -18,6 +18,7 @@ import { PaMemory } from "@pa-mem/core";
 import * as memoryPlugin from "@pa-mem/dsh";
 import * as sensePlugin from "@pa-sense/dsh";
 import { mountDreamSurfacing } from "../../../modules/pa-agentmsg/packages/dsh/src/reaction.ts";
+import { mountDreamCards } from "../../../modules/pa-agentmsg/packages/dsh/src/review.ts";
 import { dreamDriver, dreamSourceTools, publishDream } from "../src/dream.ts";
 
 test("夜间助理核对日程与来源，跟进只给 info，周报只给主 PA 一次", { timeout: 5000 }, async t => {
@@ -43,6 +44,7 @@ test("夜间助理核对日程与来源，跟进只给 info，周报只给主 PA
     id: oldReminder, at: Date.parse(at), cause: "reminder", text: "记得核对量规。",
     reason: "到点复查", causeMessageId: "m-fixture", cardIds: [], refs: [ref],
   });
+  const stale = core.openTopic("main", { goal: "2026-11-29 晨报待看" }).topic;
   const ctx = new Context();
   try {
     for (const plugin of [SessionProjections, AgentRegistry, SessionStore, LlmRuntime, SystemPrompt, Tools, nativeExecutor, AgentLoop]) {
@@ -52,6 +54,7 @@ test("夜间助理核对日程与来源，跟进只给 info，周报只给主 PA
     ctx.provide("paAgentmsg", {
       attentionRules: core.attentionRules,
       mountDreamSurfacing: (scope, day) => mountDreamSurfacing(scope, core, day),
+      mountDreamCards: scope => mountDreamCards(scope, core),
     } as Context["paAgentmsg"]);
     ctx.provide("paAgenda", agenda.service);
     await ctx.plugin(sensePlugin, { dataDir: tmp.path }).await();
@@ -85,6 +88,8 @@ test("夜间助理核对日程与来源，跟进只给 info，周报只给主 PA
       ["memory_propose", { op: "add", text: repeated, evidence: [{ ref: `calendar:${appointment.id}`, quote: appointment.title }] }],
       ["surfacing_yesterday", {}],
       ["surfacing_mark", { id: oldReminder, outcome: "neutral", evidence: "暂无回应", ref: oldReminder }],
+      ["cards_review", {}],
+      ["card_close", { topic: stale, reason: "11-29 晨报已发出。" }],
       ["dream_note", { followups }],
       ["dream_finish", {}],
     ] as const;
@@ -104,7 +109,7 @@ test("夜间助理核对日程与来源，跟进只给 info，周报只给主 PA
         .flatMap(block => block.type === "text" ? [block.text] : []).join("\n"));
     });
     const result = await ctx.paMemoryDream.run(date, dreamDriver(ctx, {
-      model: "fake/scripted", extraTools: dreamSourceTools, tokenBudget: 0, maxSteps: 10,
+      model: "fake/scripted", extraTools: dreamSourceTools, tokenBudget: 0, maxSteps: 12,
     }, new AbortController().signal));
     assert.equal(result.status, "done");
     assert.match(toolResults[1], /^未接受/);
@@ -114,6 +119,9 @@ test("夜间助理核对日程与来源，跟进只给 info，周报只给主 PA
     assert.match(toolResults[5], /记得核对量规/);
     assert.equal(toolResults[6], "已记录反应。");
     assert.equal(core.yesterdaySurfacings(date)[0]?.outcome, "neutral");
+    assert.match(toolResults[7], /2026-11-29 晨报待看/);
+    assert.equal(toolResults[8], `${stale} 已结束。`);
+    assert.deepEqual(core.reviewCards(), []);
     const memory = new PaMemory({ dbPath });
     try {
       assert.deepEqual(memory.getDreamNote(date)?.followups, followups);
