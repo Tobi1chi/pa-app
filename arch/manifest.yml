@@ -1,0 +1,133 @@
+# 架构图里代码读不出来的部分：每个插件和助理归哪个阶段、一句话用途，用户怎么接入，以及还没做的储备能力。
+# 插件清单、包、服务、工具、事件和助理配置都由 scripts/arch/extract.mjs 从代码读取。
+# 消息和事件走的路画实线，插件之间的服务调用画虚线。
+# 改了插件或助理就改这里，再跑 node scripts/arch/build.mjs 重建 .arch；npm test 会检查图和代码是否一致。
+
+title: 一个和用户共生的系统
+
+# 阶段按共生闭环排序，看板按这个顺序给节点画框。
+stages: [感知, 注意力, 出现, 消化, 代办与边界, 底座]
+
+user:
+  label: 用户
+  spec: 在聊天软件或网页上和主 PA 说话，收主动提醒和晨报，回应或不回应。
+
+plugins:
+  pa-sense:
+    id: pa_sense
+    stage: 感知
+    label: 感知网关
+    purpose: 把各个来源接成连接器，新内容转成 sense.<来源>.<种类> 事件推上总线，并给助理一套通用的列、搜、读工具。
+  pa-mail:
+    id: pa_mail
+    stage: 感知
+    label: 邮件
+    purpose: 后台收信，作为邮件连接器交给感知网关；主 PA 用它搜信、读信、存草稿、确认后发信。
+  pa-agenda:
+    id: pa_agenda
+    stage: 感知
+    label: 日程与待办
+    purpose: 用户的日程和待办，是安排时间和标题的真相；也作为日程连接器交给感知网关。
+  pa-agentmsg:
+    id: pa_agentmsg
+    stage: 底座
+    label: 助理总线
+    purpose: 常驻助理之间的消息、话题和现状卡，外部事件的订阅与唤醒，定时提醒（watch），给用户的投递，主动提醒和反应的记录。消息先落库再叫醒助理，处理完才算送达。
+  pa-imgateway:
+    id: pa_imgateway
+    stage: 出现
+    label: IM 网关
+    purpose: 统一的聊天通道接口：飞书、Telegram 等渠道的入站消息转给主 PA，主 PA 用 im_send 回复。
+  pa-ui:
+    id: pa_ui
+    stage: 出现
+    label: 网页界面
+    purpose: 看板、事件页、设置页和网页对话；网页对话直接接主会话，看板读总线的现状卡和提醒、日程待办和各聊天渠道的状态。
+  pa-mem:
+    id: pa_memory
+    stage: 消化
+    label: 记忆
+    purpose: 长期记忆库与召回（命中时在对话尾部附召回块）、当日原始日志、夜间整理用的读日志和提交记忆工具、主 PA 的记忆纠正。
+  pa-browser:
+    id: pa_browser
+    stage: 代办与边界
+    label: 浏览器
+    purpose: 浏览器助理用的网页操作工具，独立浏览器 profile；遇到验证码或登录失效交给用户在 noVNC 里接管。
+  pa-policy:
+    id: pa_policy
+    stage: 代办与边界
+    label: 入口闸
+    purpose: 外部内容进上下文前统一清洗、检测疑似指令、包上不受信标记并审计；提供受审查的读网页工具 pa_read。
+  pa-shell:
+    id: pa_shell
+    stage: 底座
+    label: 发行组装与定时
+    purpose: 发行 profile 的组装层：每晚开夜间整理会话、早上发晨报事件、网页设置与登录、bin/pa 命令。
+
+# DSH 自带、不属于任何 PA 插件的工具。
+dsh:
+  id: dsh_core
+  stage: 底座
+  label: DeepSeek Harness
+  spec: 所有助理都跑在 DSH 的 agent loop 里：提示组装、会话、压缩、重试、子助理、模型路由。PA 只经插件钩子扩展它。
+  tools: [web_search, web_fetch]
+
+agents:
+  main:
+    id: agent_main
+    stage: 出现
+    label: 主 PA
+    purpose: 唯一对用户说话的助理。回用户的话、办用户交代的事、写晨报；别的助理要告诉用户的事交给它说。
+  info:
+    id: agent_info
+    stage: 注意力
+    label: 注意力中枢
+    purpose: 系统自己收集到的东西都先到这里：判断现在说、攒进晨报还是不说；跟进用户的承诺，挂 PA 自有提醒。不直接对用户说话。
+  dream:
+    id: agent_dream
+    stage: 消化
+    label: 夜间整理
+    purpose: 每晚开一个新会话，读当天日志，提交长期记忆、写晨间笔记、把承诺留给注意力中枢、标昨天主动提醒的反应、整理现状卡。
+    # 它的工具来自这些文件（或文件里的某个函数）注册的工具，加上 pa-shell 配置的 dreamExtraTools。
+    toolFiles:
+      pa-mem: [packages/core/src/dream-tools.ts]
+      pa-agentmsg: [packages/dsh/src/reaction.ts#mountDreamSurfacing, packages/dsh/src/review.ts#mountDreamCards]
+  browser:
+    id: agent_browser
+    stage: 代办与边界
+    label: 浏览器助理
+    purpose: 主 PA 调 browser 工具时按次开的子助理，在网页上登录、填写、下单；花钱和对外提交的最后一步交给用户。
+    toolFiles:
+      pa-browser: [packages/dsh/src/plugin.ts, packages/dsh/src/preset.ts]
+
+# 由 DSH 配置挂到某个助理上的工具（不在插件源码里注册）。
+toolOwners:
+  browser: agent_browser
+  send_message: pa_agentmsg
+
+# 代码里的服务调用默认画成依赖虚线。下面这些调用就是消息本身走的路，画成实线并写明运送什么；
+# 代码里没有这条调用时 build 会报错。
+flowCalls:
+  - { from: pa_imgateway, to: pa_agentmsg, contract: 用户的话进总线 }
+  - { from: pa_agentmsg, to: pa_imgateway, contract: 投递给用户 }
+
+# 代码里看不到、需要说明的连线。
+edges:
+  - { from: user, to: pa_imgateway, contract: 聊天消息、按钮回应 }
+  - { from: user, to: pa_ui, contract: 网页对话、看板操作 }
+  - { from: pa_ui, to: agent_main, contract: 网页对话进主会话 pa-main }
+  - { from: pa_imgateway, to: user, contract: 主 PA 的回复、主动提醒、晨报, kind: feedback }
+  - { from: pa_shell, to: agent_dream, contract: 每晚开整理会话并驱动到结束 }
+
+# 规划了但还没做的能力，放在储备区。
+reserve:
+  - { id: web_watch, stage: 感知, label: 网页盯梢, spec: 不用大模型轮询网页，只有实质变化才唤醒注意力中枢。 }
+  - { id: rayneo_glasses, stage: 感知, label: 眼镜（OpenRayneo）, spec: 既是感知来源（全天智记），也是出现方式（屏幕一行字、耳边一句话）。 }
+  - { id: voice_gateway, stage: 出现, label: 实时语音, spec: 全双工流式语音交互，与 DSH 会话解耦。 }
+  - { id: mobile_app, stage: 出现, label: 手机伴侣 App, spec: 原生推送、审批卡片与受控的手机数据采集。 }
+  - { id: desktop_companion, stage: 出现, label: 桌面伴侣面板, spec: 任务时间线、进度与本地审批面板；现在由网页界面和聊天软件代替。 }
+  - { id: effect_policy, stage: 代办与边界, label: 效果分级审批, spec: 按工具声明的效果分级，对外写的动作交给用户审批，审计写入数据卷。 }
+  - { id: desktop_gui_automation, stage: 代办与边界, label: 桌面 GUI 自动化, spec: 对没有 API 也没有网页的原生软件，用视觉和无障碍接口操作。 }
+  - { id: mac_edge_agent, stage: 底座, label: Mac 端侧助理, spec: 经 A2A 与 Linux 主机协同，负责本机屏幕、文件和封闭软件。 }
+  - { id: local_inference, stage: 底座, label: 端侧本地推理, spec: 用本地算力分流部分云端调用。 }
+  - { id: public_worker, stage: 底座, label: public 子助理, spec: 绑定 public 模型端点的子助理，只接脱敏后的子任务；主调用只走 privacy 端点。 }

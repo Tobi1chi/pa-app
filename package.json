@@ -22,7 +22,7 @@
     "modules/pa-ui"
   ],
   "scripts": {
-    "test": "node --test packages/*/test/*.test.ts",
+    "test": "node --test packages/*/test/*.test.ts scripts/arch/*.test.mjs",
     "build": "npm run build --prefix modules/pa-imgateway/gateway && npm run build --prefix modules/pa-imgateway/feishu && npm run build --if-present --prefix modules/pa-ui"
   },
   "dependencies": {
