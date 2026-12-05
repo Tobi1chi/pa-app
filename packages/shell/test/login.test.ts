@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempDisposableSync, mkdtempSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { Server } from "node:net";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { findFlow, loginSocket, requestLogin, serveLogins, type LoginHost, type LoginPrompt, type LoginTerminal } from "../src/login.ts";
@@ -24,6 +25,35 @@ function terminal(answers: (prompt: LoginPrompt, signal: AbortSignal) => Promise
   return { out, term };
 }
 const ready = () => new Promise(r => setTimeout(r, 30));
+
+test("监听前移除迁移后失效的登录套接字软链接", t => {
+  using dir = mkdtempDisposableSync("/tmp/pal-");
+  const path = loginSocket(dir.path);
+  symlinkSync(join(dir.path, "missing"), path);
+  const listen = t.mock.method(Server.prototype, "listen", function (this: Server) {
+    assert.equal(lstatSync(path, { throwIfNoEntry: false }), undefined);
+    return this;
+  });
+  const stop = serveLogins(dir.path, () => undefined);
+  stop();
+  assert.equal(listen.mock.callCount(), 1);
+});
+
+test("登录套接字路径过长时提示缩短 PA_RUN", {
+  skip: !["darwin", "linux"].includes(process.platform),
+}, async t => {
+  using dir = mkdtempDisposableSync("/tmp/pal-");
+  const data = join(dir.path, "测".repeat(40));
+  mkdirSync(data);
+  const report = t.mock.method(console, "error", () => {});
+  const stop = serveLogins(data, () => undefined);
+  await ready();
+  stop();
+  assert.equal(report.mock.callCount(), 1);
+  const [message] = report.mock.calls[0]!.arguments;
+  assert.ok(message.includes(loginSocket(data)));
+  assert.match(message, /PA_RUN/);
+});
 
 test("登录时把网址和验证码转给终端，选择题和密钥都能答，成功后报已登录", async t => {
   const seen: unknown[] = [];
@@ -85,6 +115,7 @@ test("流程撤下的问题终端不再等，列表和退出登录可用，找�
 test("PA 没在运行时提示先启动", async () => {
   const { out, term } = terminal(async () => null);
   assert.equal(await requestLogin("/tmp/pal-none-" + process.pid, { op: "list" }, term), 1);
-  assert.deepEqual(out, ["PA 没在运行，先 pa start。"]);
+  assert.match(out[0], /pa start/);
+  assert.match(out[0], /pa logs/);
   assert.equal(findFlow(flows, "openai-codex")?.label, "OpenAI Codex");
 });
