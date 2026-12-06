@@ -89,7 +89,7 @@ bin/pa mail add gmail
 | `bin/pa browser` | 生成并启动浏览器与 noVNC 用户级 systemd 服务 |
 | `bin/pa autostart` | 配置 systemd 用户服务实现开机自启 |
 | `bin/pa pair <码>` / `bin/pa mail …` | 通道配对与邮箱账号管理 |
-| `bin/pa sense status` | 查看感知网关连接器与事件投递状态 |
+| `bin/pa sense status` | 查看各来源连接器和事件发送状态 |
 | `bin/pa login [服务商]` / `logout <服务商>` | 登录或登出模型服务商（如 `openai-codex`）；不带参数列出可登录项 |
 | `bin/pa dream` | 立即触发正在运行的 PA 执行今日夜间整理（平时每晚 `00:10` 自动执行，错过会补） |
 | `bin/pa digest` | 立即触发正在运行的 PA 发布今日晨报任务 |

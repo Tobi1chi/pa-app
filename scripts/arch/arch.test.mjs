@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { test } from "node:test";
-import { defaultArchDirs, diff, generate, snapshotFile } from "./build.mjs";
+import { defaultArchDirs, diff, eventCatalog, eventsFile, generate, snapshotFile } from "./build.mjs";
 import { root } from "./extract.mjs";
 
 const built = generate();
@@ -16,6 +16,10 @@ test("code and arch/manifest.yml agree", () => {
 
 test("arch/graph.json matches the code", () => {
   assert.deepEqual(drift(snapshotFile), [], "改完代码请跑 node scripts/arch/build.mjs");
+});
+
+test("arch/events.md matches the code", () => {
+  assert.equal(readFileSync(eventsFile, "utf8"), eventCatalog(built), "改完代码请跑 node scripts/arch/build.mjs");
 });
 
 for (const dir of defaultArchDirs.filter((d) => existsSync(d))) {
