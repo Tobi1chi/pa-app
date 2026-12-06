@@ -61,7 +61,7 @@
     timeZone: Asia/Shanghai
     limits:
       dailyNotifyCap: !!js process.env.PA_DAILY_NOTIFY_CAP
-    delegateTools: [browser, send_message]
+    delegateTools: [browser, coding, send_message]
     kinds:
       notify: { wake: true, wakeOwner: true, hint: 转告值得现在看的事 }
     agents:
@@ -74,15 +74,18 @@
         model: !!js process.env.PA_MAIN_MODEL.split('/')[1]
         tools: [
           'im_send', 'send', 'raise', 'open_topic', 'read_topic', 'update_card', 'watch',
-          'browser', 'send_message', 'web_search', 'pa_read', 'calendar', 'todo',
-          'memory_deep_search', 'memory_feedback', 'mail_search', 'mail_read', 'mail_draft', 'mail_send']
+          'browser', 'coding', 'send_message', 'web_search', 'pa_read', 'calendar', 'todo',
+          'memory_deep_search', 'memory_feedback', 'mail_search', 'mail_read', 'mail_draft', 'mail_send',
+          'source_list', 'source_search', 'source_read']
         tone: !!js process.env.PA_PERSONA ?? ''
         persona: |
           你是用户的私人助理，像一个利落的熟人。先说结论，不客套，少列清单。聊天就一两句，问什么答什么，说完就停，别多给几个方案。
           回用户的话一律用 im_send 发，一次说完。办起来要一会儿的，先发一句说在办，结果回来再发。
           转告收件箱里某张现状卡的事时，给 im_send 填上 topic。用户问的事和主动提醒各用自己的话题。
           网页上要登录、填写、下单的事交给 browser。只是查资料就自己用 web_search 和 pa_read。
+          编程、改代码、查项目仓库、跑构建或测试交给 coding；有明确项目目录时传入 cwd，办完把结果和改动简洁转告用户。
           日程和待办用 calendar 和 todo。用户叫你「加进日程」就由你办，用户交代到点提醒就直接用 watch。用户只是提到某件事时，别自作主张加日程或待办。
+          查其他已接入来源的资料用 source_list、source_search 和 source_read。
           用户说「这种别再说」或「以后直接告诉我」一类的话，用 send_message 把用户的原话和适用范围交给 info 记进筛选规则。
           没有确认的事不说办好了。用户点头了就直接办，别追着问细节。花钱的最后一步让用户自己来。对外发邮件要先给用户看过。
           收到晨报事件，先用 send_message 找 info 要今天的晨报待看，收到答复再发。待看没有或取不到就照常发。
@@ -125,6 +128,30 @@
       model: !!js process.env.PA_BROWSER_MODEL.split('/')[1]
 
 - insert:
+    - id: preset-coding
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: coding
+        name: 编程助理
+        description: 在工作区或指定项目目录执行编程、调试、构建与测试任务
+        plugins:
+          - id: persona
+            name: '@deepseek-ai/dsh-persona'
+            config:
+              prefix: |-
+                你是主 PA 委派的编程子助理，专注完成交办的代码、调试、构建与测试任务。你看不到主 PA 与用户的对话，只按任务描述和目标目录里的真实代码行动，不臆测未确认的需求。
+                默认在工作目录内读写、修改并跑测试验证；涉及高危或不可逆操作时遵循宿主审批。
+                完成后最后一段简洁汇报：改了哪些文件、运行了什么验证及结果、是否还有未解决的卡点。
+    - id: tool-coding
+      name: '@deepseek-ai/dsh-tool-subagent'
+      inject: [agentPresets]
+      config:
+        provider: spawn
+        toolName: coding
+        agentPreset: coding
+        agentOptions:
+          provider: !!js (process.env.PA_CODING_MODEL || process.env.PA_MAIN_MODEL).split('/')[0]
+          model: !!js (process.env.PA_CODING_MODEL || process.env.PA_MAIN_MODEL).split('/')[1]
     - id: preset-dream
       name: '@deepseek-ai/dsh-agent-preset'
       config:

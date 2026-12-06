@@ -35,6 +35,7 @@ function env() {
   const fallback = out.DEEPSEEK_API_KEY ? flash : terra;
   const models = {
     PA_MAIN_MODEL: out.PA_MAIN_MODEL || fallback, PA_BROWSER_MODEL: out.PA_BROWSER_MODEL || (out.OPENAI_API_KEY ? terra : flash),
+    PA_CODING_MODEL: out.PA_CODING_MODEL || (out.OPENAI_API_KEY ? terra : flash),
     PA_INFO_MODEL: out.PA_INFO_MODEL || fallback, PA_DREAM_MODEL: out.PA_DREAM_MODEL || fallback,
   };
   // 模型写成「服务商/模型」。除 DeepSeek 直连和带 key 的 openai 外，其余服务商都走 pi-ai 的目录路由，

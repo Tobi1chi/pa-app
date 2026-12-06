@@ -45,7 +45,7 @@ export const Config = Schema.object({
 });
 
 // 只给主 PA 和信息聚合用的工具，coding agent 看不到。浏览器助理自己限制。
-const paOnly = ["im_send", "send", "raise", "open_topic", "read_topic", "update_card", "watch", "browser", "calendar", "todo",
+const paOnly = ["im_send", "send", "raise", "open_topic", "read_topic", "update_card", "watch", "browser", "coding", "calendar", "todo",
   "memory_feedback", "mail_search", "mail_read", "mail_draft", "mail_send", ...dreamSourceTools];
 
 export function apply(ctx: Context, config: Config = {}): void {

@@ -18,4 +18,4 @@
 
 - 用户的话：pa-imgateway 调用总线，直接进主 PA 的收件箱。
 - 注意力中枢 → 主 PA：用 send 转交要告诉用户的事
-- 主 PA → 子助理：用 `browser`、`send_message` 委派任务
+- 主 PA → 子助理：用 `browser`、`coding`、`send_message` 委派任务

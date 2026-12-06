@@ -118,6 +118,7 @@ agents:
 # 由 DSH 配置挂到某个助理上的工具（不在插件源码里注册）。
 toolOwners:
   browser: agent_browser
+  coding: dsh_core
   send_message: pa_agentmsg
 
 # 代码里的服务调用默认画成依赖虚线。下面这些调用就是消息本身走的路，画成实线并写明运送什么；

@@ -506,7 +506,7 @@
           "status": "solid",
           "type": "plugin",
           "stage": "交互",
-          "spec": "看板、事件页、设置页和网页对话；网页对话直接接主会话，看板读总线的现状卡和提醒、日程待办和各聊天渠道的状态。\n使用服务：paAgenda、paAgentmsg、paBrowser、paImGateway、paJobs、paMailSource\n代码：modules/pa-ui",
+          "spec": "看板、事件页、设置页和网页对话；网页对话直接接主会话，看板读总线的现状卡和提醒、日程待办和各聊天渠道的状态。\n使用服务：paAgenda、paAgentmsg、paBrowser、paImGateway、paJobs、paMailSource、paSense\n代码：modules/pa-ui",
           "file_path": "modules/pa-ui",
           "last_tag": "",
           "impl": "built",
@@ -524,7 +524,7 @@
           "status": "solid",
           "type": "agent",
           "stage": "交互",
-          "spec": "唯一对用户说话的助理。回用户的话、办用户交代的事、写晨报；别的助理要告诉用户的事交给它说。\n常驻会话 pa-main\n订阅：digest.morning\n工具：im_send、send、raise、open_topic、read_topic、update_card、watch、browser、send_message、web_search、pa_read、calendar、todo、memory_deep_search、memory_feedback、mail_search、mail_read、mail_draft、mail_send",
+          "spec": "唯一对用户说话的助理。回用户的话、办用户交代的事、写晨报；别的助理要告诉用户的事交给它说。\n常驻会话 pa-main\n订阅：digest.morning\n工具：im_send、send、raise、open_topic、read_topic、update_card、watch、browser、coding、send_message、web_search、pa_read、calendar、todo、memory_deep_search、memory_feedback、mail_search、mail_read、mail_draft、mail_send、source_list、source_search、source_read",
           "impl": "built",
           "file_path": "",
           "last_tag": "",
@@ -1133,13 +1133,13 @@
       "from": "stage_interaction",
       "to": "stage_sense",
       "dep": true,
-      "contract": "pa-ui · 网页界面 → pa-agenda · 日程与待办：调用 paAgenda；pa-ui · 网页界面 → pa-mail · 邮件：调用 paMailSource；主 PA → pa-agenda · 日程与待办：工具 calendar、todo；主 PA → pa-mail · 邮件：工具 mail_search、mail_read、mail_draft、mail_send"
+      "contract": "pa-ui · 网页界面 → pa-agenda · 日程与待办：调用 paAgenda；pa-ui · 网页界面 → pa-mail · 邮件：调用 paMailSource；pa-ui · 网页界面 → pa-sense · 来源接入：调用 paSense；主 PA → pa-agenda · 日程与待办：工具 calendar、todo；主 PA → pa-mail · 邮件：工具 mail_search、mail_read、mail_draft、mail_send；主 PA → pa-sense · 来源接入：工具 source_list、source_search、source_read"
     },
     {
       "from": "stage_interaction",
       "to": "stage_base",
-      "dep": true,
-      "contract": "pa-ui · 网页界面 → pa-agentmsg · 消息总线：调用 paAgentmsg；pa-ui · 网页界面 → pa-shell · 组装与定时：调用 paJobs；主 PA → pa-agentmsg · 消息总线：工具 send、raise、open_topic、read_topic、update_card、watch、send_message；主 PA → DeepSeek Harness：工具 web_search"
+      "kind": "bidirectional",
+      "contract": "pa-ui · 网页界面 → pa-agentmsg · 消息总线：调用 paAgentmsg；pa-ui · 网页界面 → pa-shell · 组装与定时：调用 paJobs；主 PA → pa-agentmsg · 消息总线：工具 send、raise、open_topic、read_topic、update_card、watch、send_message；主 PA → DeepSeek Harness：工具 coding、web_search ⇄ pa-shell · 组装与定时 → 主 PA：事件 digest.morning"
     },
     {
       "from": "stage_interaction",
@@ -1202,11 +1202,6 @@
       "from": "stage_attention",
       "to": "stage_interaction",
       "contract": "注意力中枢 → 主 PA：用 send 转交要告诉用户的事"
-    },
-    {
-      "from": "stage_base",
-      "to": "stage_interaction",
-      "contract": "pa-shell · 组装与定时 → 主 PA：事件 digest.morning"
     },
     {
       "from": "stage_sense",

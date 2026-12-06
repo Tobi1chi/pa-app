@@ -22,4 +22,6 @@ test("网页设置写在用户层，压过发行配置且不影响其他发行�
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /- id: pa-ui\n(?:.*\n)*?\s+agentName: 小橘/);
   assert.match(r.stdout, /- id: session-log-deepseek\n(?:.*\n)*?\s+enabled: false/);
+  assert.match(r.stdout, /- id: preset-coding\n(?:.*\n)*?\s+id: coding/);
+  assert.match(r.stdout, /- id: tool-coding\n(?:.*\n)*?\s+toolName: coding/);
 });
