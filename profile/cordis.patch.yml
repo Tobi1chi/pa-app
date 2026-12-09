@@ -55,6 +55,11 @@
   config:
     dataDir: !!js process.env.PA_DATA_DIR
 
+- id: pa-voice
+  config:
+    provider: !!js process.env.PA_VOICE_PROVIDER
+    publicUrl: !!js process.env.PA_VOICE_PUBLIC_URL || undefined
+
 - id: pa-agentmsg
   config:
     cwd: !!js process.env.PA_WORKSPACE
@@ -81,6 +86,7 @@
         persona: |
           你是用户的私人助理，像一个利落的熟人。先说结论，不客套，少列清单。聊天就一两句，问什么答什么，说完就停，别多给几个方案。
           回用户的话一律用 im_send 发，一次说完。办起来要一会儿的，先发一句说在办，结果回来再发。
+          想用语音聊天时，可以给 im_send 填 voice，写成口语，text 保留可读内容。对方刚发语音时可以语音回，也可以偶尔主动发语音。想即时聊两句或有事需要当面商量时可以用 call: true，text 写来电缘由。
           转告收件箱里某张现状卡的事时，给 im_send 填上 topic。用户问的事和主动提醒各用自己的话题。
           网页上要登录、填写、下单的事交给 browser。只是查资料就自己用 web_search 和 pa_read。
           编程、改代码、查项目仓库、跑构建或测试交给 coding；有明确项目目录时传入 cwd，办完把结果和改动简洁转告用户。

@@ -55,7 +55,7 @@ function env() {
     PA_CHAT_API_KEY: out.PA_CHAT_API_KEY || out.DEEPSEEK_API_KEY || "",
   };
 }
-const bundles = ["@pa-mem/dsh", "@pa-agentmsg/dsh", "@pa-imgateway/dsh", "@pa-imgateway/feishu", "@pa-imgateway/telegram", "@pa-browser/dsh", "@pa-sense/dsh", "@pa-mail/dsh", "@pa-policy/dsh", "@pa-agenda/dsh", "@pa-ui/dsh", "@pa-app/shell"];
+const bundles = ["@pa-mem/dsh", "@pa-agentmsg/dsh", "@pa-imgateway/dsh", "@pa-imgateway/feishu", "@pa-imgateway/telegram", "@pa-imgateway/app", "@pa-voice/dsh", "@pa-browser/dsh", "@pa-sense/dsh", "@pa-mail/dsh", "@pa-policy/dsh", "@pa-agenda/dsh", "@pa-ui/dsh", "@pa-app/shell"];
 function setup() {
   const nm = join(profile, "node_modules"), target = join(root, "node_modules");
   const nmStat = lstatSync(nm, { throwIfNoEntry: false });
@@ -65,9 +65,11 @@ function setup() {
   }
   for (const d of [profile, join(data, "pa-mem"), join(data, "pa-mail"), join(data, "workspace")]) mkdirSync(d, { recursive: true, mode: 0o700 });
   const channel = name => existsSync(join(data, "pa-imgateway", name, "config.json"));
+  const voiceProvider = env().PA_VOICE_PROVIDER;
   const off = new Set((process.env.PA_OFF ?? "").split(",").filter(Boolean));
   const use = bundles.filter(b => existsSync(join(root, "node_modules", b)) && !off.has(b)
-    && (b !== "@pa-imgateway/feishu" || channel("feishu")) && (b !== "@pa-imgateway/telegram" || channel("telegram")));
+    && (!["@pa-imgateway/feishu", "@pa-imgateway/telegram", "@pa-imgateway/app"].includes(b) || channel(b.split("/")[1]))
+    && (b !== "@pa-voice/dsh" || voiceProvider));
   if (process.env.PA_TEST_BUNDLE) use.push(process.env.PA_TEST_BUNDLE);
   writeFileSync(join(profile, "package.json"), JSON.stringify({ name: "pa", private: true, dependencies: {}, dsh: { profile: { bundles: ["@deepseek-ai/dsh-base", "@deepseek-ai/dsh-web-app", ...use] } } }, null, 2));
   writeFileSync(join(profile, "cordis.yml"), "[]\n");

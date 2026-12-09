@@ -13,6 +13,8 @@
 | `mail.account` | pa-mail | 注意力中枢（订阅 `mail.*`） | 感知 → 注意力 |
 | `mail.new` | pa-mail | 注意力中枢（订阅 `mail.*`） | 感知 → 注意力 |
 | `sense.*` | pa-sense | 注意力中枢（订阅 `sense.*`） | 感知 → 注意力 |
+| `voice.ended` | pa-voice | 没有助理订阅 | 交互 |
+| `voice.undelivered` | pa-voice | 没有助理订阅 | 交互 |
 
 ## 不走事件的消息
 

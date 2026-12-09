@@ -58,6 +58,11 @@ plugins:
     stage: 交互
     label: 网页界面
     purpose: 看板、事件页、设置页和网页对话；网页对话直接接主会话，看板读总线的现状卡和提醒、日程待办和各聊天渠道的状态。
+  pa-voice:
+    id: pa_voice
+    stage: 交互
+    label: 语音
+    purpose: 手机来电、双向语音通话和消息语音合成，由主 PA 发起，通话时可把任务交回主 PA。
   pa-mem:
     id: pa_memory
     stage: 整理
@@ -140,7 +145,6 @@ edges:
 reserve:
   - { id: web_watch, stage: 感知, label: 网页监控, spec: 不用大模型轮询网页，只有实质变化才唤醒注意力中枢。 }
   - { id: rayneo_glasses, stage: 感知, label: 眼镜（OpenRayneo）, spec: 既是感知来源（全天智记），也是交互方式（屏幕一行字、耳边一句话）。 }
-  - { id: voice_gateway, stage: 交互, label: 实时语音, spec: 全双工流式语音交互，与 DSH 会话解耦。 }
   - { id: mobile_app, stage: 交互, label: 手机 App, spec: 原生推送、审批卡片与受控的手机数据采集。 }
   - { id: desktop_companion, stage: 交互, label: 桌面面板, spec: 任务时间线、进度与本地审批面板；现在由网页界面和聊天软件代替。 }
   - { id: effect_policy, stage: 执行与把关, label: 分级审批, spec: 按工具声明的影响分级，对外的写操作交给用户审批，审计记录写进数据卷。 }

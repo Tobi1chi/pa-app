@@ -373,7 +373,7 @@
       "status": "super_node",
       "type": "stage",
       "stage": "",
-      "spec": "只有这里对用户说话：聊天回复、主动提醒、晨报和网页界面。\n包含：pa-imgateway · IM 网关、pa-ui · 网页界面、主 PA",
+      "spec": "只有这里对用户说话：聊天回复、主动提醒、晨报和网页界面。\n包含：pa-imgateway · IM 网关、pa-voice · 语音、pa-ui · 网页界面、主 PA",
       "impl": "built",
       "file_path": "",
       "last_tag": "",
@@ -386,12 +386,28 @@
           "status": "super_node",
           "type": "super_node",
           "stage": "交互",
-          "spec": "统一的聊天通道接口：飞书、Telegram 等渠道的入站消息转给主 PA，主 PA 用 im_send 回复。\n提供服务：paImGateway\n使用服务：paAgentmsg\n注册工具：im_send\n代码：modules/pa-imgateway",
+          "spec": "统一的聊天通道接口：飞书、Telegram 等渠道的入站消息转给主 PA，主 PA 用 im_send 回复。\n提供服务：paAppCalls、paImGateway\n使用服务：paAgentmsg、paTranscriber、paVoice\n注册工具：im_send\n代码：modules/pa-imgateway",
           "file_path": "",
           "last_tag": "",
           "topology": "pipeline",
           "promoted": true,
           "children": [
+            {
+              "id": "pa_imgateway__app",
+              "label": "@pa-imgateway/app",
+              "status": "solid",
+              "type": "port",
+              "stage": "交互",
+              "spec": "pa-mobile phone app channel adapter for the PA IM gateway (WebSocket over the DSH web server).。代码：modules/pa-imgateway/app",
+              "file_path": "modules/pa-imgateway/app",
+              "last_tag": "",
+              "impl": "built",
+              "verify": {
+                "level": "unit",
+                "date": ""
+              },
+              "refs": []
+            },
             {
               "id": "pa_imgateway__feishu",
               "label": "@pa-imgateway/feishu",
@@ -486,12 +502,14 @@
             }
           ],
           "entry_children": [
+            "pa_imgateway__app",
             "pa_imgateway__feishu",
             "pa_imgateway__conformance",
             "pa_imgateway__dsh",
             "pa_imgateway__telegram"
           ],
           "exit_children": [
+            "pa_imgateway__app",
             "pa_imgateway__feishu",
             "pa_imgateway__core",
             "pa_imgateway__telegram"
@@ -501,12 +519,131 @@
           ]
         },
         {
+          "id": "pa_voice",
+          "label": "pa-voice · 语音",
+          "status": "super_node",
+          "type": "super_node",
+          "stage": "交互",
+          "spec": "手机来电、双向语音通话和消息语音合成，由主 PA 发起，通话时可把任务交回主 PA。\n提供服务：paTranscriber、paVoice\n使用服务：paAgentmsg、paAppCalls\n注册工具：cancel_task、delegate_to_pa、update_asr_hotword\n发布事件：voice.ended、voice.undelivered\n代码：modules/pa-voice",
+          "file_path": "",
+          "last_tag": "",
+          "topology": "pipeline",
+          "promoted": true,
+          "children": [
+            {
+              "id": "pa_voice__core",
+              "label": "@pa-voice/core",
+              "status": "solid",
+              "type": "port",
+              "stage": "交互",
+              "spec": "核心逻辑，不依赖 DSH。代码：modules/pa-voice/packages/core",
+              "file_path": "modules/pa-voice/packages/core",
+              "last_tag": "",
+              "impl": "built",
+              "verify": {
+                "level": "unit",
+                "date": ""
+              },
+              "refs": []
+            },
+            {
+              "id": "pa_voice__dsh",
+              "label": "@pa-voice/dsh",
+              "status": "solid",
+              "type": "port",
+              "stage": "交互",
+              "spec": "DSH 适配层：注册工具、挂钩子、提供服务。代码：modules/pa-voice/packages/dsh",
+              "file_path": "modules/pa-voice/packages/dsh",
+              "last_tag": "",
+              "impl": "built",
+              "verify": {
+                "level": "unit",
+                "date": ""
+              },
+              "refs": []
+            },
+            {
+              "id": "pa_voice__providers",
+              "label": "@pa-voice/providers",
+              "status": "solid",
+              "type": "port",
+              "stage": "交互",
+              "spec": "可替换的外部实现（模型、厂商接口）。代码：modules/pa-voice/packages/providers",
+              "file_path": "modules/pa-voice/packages/providers",
+              "last_tag": "",
+              "impl": "built",
+              "verify": {
+                "level": "unit",
+                "date": ""
+              },
+              "refs": []
+            },
+            {
+              "id": "pa_voice__transport_ws",
+              "label": "@pa-voice/transport-ws",
+              "status": "solid",
+              "type": "port",
+              "stage": "交互",
+              "spec": "插件包。代码：modules/pa-voice/packages/transport-ws",
+              "file_path": "modules/pa-voice/packages/transport-ws",
+              "last_tag": "",
+              "impl": "built",
+              "verify": {
+                "level": "unit",
+                "date": ""
+              },
+              "refs": []
+            }
+          ],
+          "inner_edges": [
+            {
+              "from": "pa_voice__dsh",
+              "to": "pa_voice__core",
+              "contract": "调用"
+            },
+            {
+              "from": "pa_voice__dsh",
+              "to": "pa_voice__providers",
+              "contract": "调用"
+            },
+            {
+              "from": "pa_voice__dsh",
+              "to": "pa_voice__transport_ws",
+              "contract": "调用"
+            },
+            {
+              "from": "pa_voice__providers",
+              "to": "pa_voice__core",
+              "contract": "调用"
+            },
+            {
+              "from": "pa_voice__transport_ws",
+              "to": "pa_voice__core",
+              "contract": "调用"
+            },
+            {
+              "from": "pa_voice__transport_ws",
+              "to": "pa_voice__providers",
+              "contract": "调用"
+            }
+          ],
+          "entry_children": [
+            "pa_voice__dsh"
+          ],
+          "exit_children": [
+            "pa_voice__core"
+          ],
+          "refs": [
+            "modules/pa-voice"
+          ]
+        },
+        {
           "id": "pa_ui",
           "label": "pa-ui · 网页界面",
           "status": "solid",
           "type": "plugin",
           "stage": "交互",
-          "spec": "看板、事件页、设置页和网页对话；网页对话直接接主会话，看板读总线的现状卡和提醒、日程待办和各聊天渠道的状态。\n使用服务：paAgenda、paAgentmsg、paBrowser、paImGateway、paJobs、paMailSource、paSense\n代码：modules/pa-ui",
+          "spec": "看板、事件页、设置页和网页对话；网页对话直接接主会话，看板读总线的现状卡和提醒、日程待办和各聊天渠道的状态。\n使用服务：paAgenda、paAgentmsg、paBrowser、paImGateway、paJobs、paMailSource、paSense、paVoice\n代码：modules/pa-ui",
           "file_path": "modules/pa-ui",
           "last_tag": "",
           "impl": "built",
@@ -533,17 +670,6 @@
           ]
         },
         {
-          "id": "voice_gateway",
-          "label": "实时语音",
-          "status": "fog",
-          "type": "port",
-          "stage": "交互",
-          "spec": "全双工流式语音交互，与 DSH 会话解耦。",
-          "impl": "planned",
-          "file_path": "",
-          "last_tag": ""
-        },
-        {
           "id": "mobile_app",
           "label": "手机 App",
           "status": "fog",
@@ -568,10 +694,23 @@
       ],
       "inner_edges": [
         {
+          "from": "pa_imgateway",
+          "to": "pa_voice",
+          "kind": "bidirectional",
+          "dep": true,
+          "contract": "调用 paTranscriber；调用 paVoice ⇄ 调用 paAppCalls"
+        },
+        {
           "from": "pa_ui",
           "to": "pa_imgateway",
           "dep": true,
           "contract": "调用 paImGateway"
+        },
+        {
+          "from": "pa_ui",
+          "to": "pa_voice",
+          "dep": true,
+          "contract": "调用 paVoice"
         },
         {
           "from": "agent_main",
@@ -590,6 +729,7 @@
         "agent_main"
       ],
       "exit_children": [
+        "pa_voice",
         "pa_ui",
         "agent_main",
         "pa_imgateway"
@@ -1117,6 +1257,12 @@
       "contract": "pa-agentmsg · 消息总线 → pa-policy · 审查与审批：调用 paPolicy"
     },
     {
+      "from": "stage_interaction",
+      "to": "stage_base",
+      "kind": "bidirectional",
+      "contract": "pa-voice · 语音 → pa-agentmsg · 消息总线：调用 paAgentmsg；pa-ui · 网页界面 → pa-agentmsg · 消息总线：调用 paAgentmsg；pa-ui · 网页界面 → pa-shell · 组装与定时：调用 paJobs；主 PA → pa-agentmsg · 消息总线：工具 send、raise、open_topic、read_topic、update_card、watch、send_message；主 PA → DeepSeek Harness：工具 coding、web_search ⇄ pa-shell · 组装与定时 → 主 PA：事件 digest.morning"
+    },
+    {
       "from": "stage_sense",
       "to": "stage_base",
       "kind": "bidirectional",
@@ -1134,12 +1280,6 @@
       "to": "stage_sense",
       "dep": true,
       "contract": "pa-ui · 网页界面 → pa-agenda · 日程与待办：调用 paAgenda；pa-ui · 网页界面 → pa-mail · 邮件：调用 paMailSource；pa-ui · 网页界面 → pa-sense · 来源接入：调用 paSense；主 PA → pa-agenda · 日程与待办：工具 calendar、todo；主 PA → pa-mail · 邮件：工具 mail_search、mail_read、mail_draft、mail_send；主 PA → pa-sense · 来源接入：工具 source_list、source_search、source_read"
-    },
-    {
-      "from": "stage_interaction",
-      "to": "stage_base",
-      "kind": "bidirectional",
-      "contract": "pa-ui · 网页界面 → pa-agentmsg · 消息总线：调用 paAgentmsg；pa-ui · 网页界面 → pa-shell · 组装与定时：调用 paJobs；主 PA → pa-agentmsg · 消息总线：工具 send、raise、open_topic、read_topic、update_card、watch、send_message；主 PA → DeepSeek Harness：工具 coding、web_search ⇄ pa-shell · 组装与定时 → 主 PA：事件 digest.morning"
     },
     {
       "from": "stage_interaction",

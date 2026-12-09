@@ -19,6 +19,11 @@
     "modules/pa-imgateway/gateway/packages/*",
     "modules/pa-imgateway/feishu",
     "modules/pa-imgateway/telegram",
+    "modules/pa-imgateway/app",
+    "modules/pa-voice/packages/core",
+    "modules/pa-voice/packages/dsh",
+    "modules/pa-voice/packages/providers",
+    "modules/pa-voice/packages/transport-ws",
     "modules/pa-ui"
   ],
   "scripts": {
